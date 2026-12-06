@@ -60,6 +60,7 @@ export interface GenerationJob {
   id: EntityId;
   projectId: EntityId;
   action: CreativeAction;
+  storyboardSceneId?: EntityId;
   prompt: string;
   inputAssetIds: EntityId[];
   status: GenerationStatus;

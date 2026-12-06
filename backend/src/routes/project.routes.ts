@@ -52,6 +52,58 @@ router.get('/:id', authMiddleware, requireScope('projects:read'), async (req: Au
       return;
     }
 
+    if (req.query.view === 'storyboard') {
+      const imageWorkflows = ['text-to-image', 'image-upscale'];
+      const projectFilter = { id: req.params.id, userId: user.id };
+      const [project, covers] = await Promise.all([
+        prisma.project.findFirst({
+          where: projectFilter,
+          select: { scenes: {
+            orderBy: { index: 'asc' },
+            select: {
+              id: true, index: true, title: true, prompt: true, durationSeconds: true,
+              predictions: {
+                where: { workflow: { in: imageWorkflows } },
+                orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1,
+                select: { status: true, createdAt: true },
+              },
+            },
+          } },
+        }),
+        prisma.storyboardScene.findMany({
+          where: { project: projectFilter },
+          select: { id: true, predictions: {
+            where: { workflow: { in: imageWorkflows }, status: 'succeeded', outputUrl: { not: null } },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1,
+            select: {
+              outputUrl: true,
+              createdAt: true,
+              assets: {
+                where: { type: 'image' },
+                orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 1,
+                select: { url: true, thumbnailUrl: true },
+              },
+            },
+          } },
+        }),
+      ]);
+      if (!project) {
+        res.status(404).json({ error: 'Project not found' });
+        return;
+      }
+      const images = new Map(covers.map((scene) => [scene.id, scene.predictions[0]]));
+      res.json({ scenes: project.scenes.map(({ predictions, ...scene }) => {
+        const take = images.get(scene.id);
+        const url = take?.assets[0]?.thumbnailUrl || take?.assets[0]?.url || take?.outputUrl;
+        return {
+          ...scene,
+          latestAttempt: predictions[0] ?? null,
+          image: take && url ? { url, createdAt: take.createdAt } : null,
+        };
+      }) });
+      return;
+    }
+
     const project = await prisma.project.findFirst({
       where: { id: req.params.id, userId: user.id },
       include: {
@@ -146,6 +198,33 @@ router.post('/', authMiddleware, requireScope('projects:write'), async (req: Aut
   } catch (error) {
     console.error('Create project error:', error);
     res.status(500).json({ error: 'Failed creating project' });
+  }
+});
+
+// PATCH /api/v1/projects/:id/storyboard-scenes/:sceneId/prompt
+router.patch('/:id/storyboard-scenes/:sceneId/prompt', authMiddleware, requireScope('projects:write'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : null;
+    if (prompt === null || prompt.length > 8000) {
+      res.status(400).json({ error: 'Use a text prompt no longer than 8,000 characters.' });
+      return;
+    }
+    const updated = await prisma.storyboardScene.updateMany({
+      where: { id: req.params.sceneId, project: { id: req.params.id, userId: req.user.id } },
+      data: { prompt },
+    });
+    if (updated.count !== 1) {
+      res.status(404).json({ error: 'Storyboard shot not found' });
+      return;
+    }
+    res.json({ prompt });
+  } catch (error) {
+    console.error('Update storyboard shot prompt error:', error);
+    res.status(500).json({ error: 'Failed saving shot prompt' });
   }
 });
 
