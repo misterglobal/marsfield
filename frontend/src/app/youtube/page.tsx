@@ -1,15 +1,38 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '../layout';
 
 type StudioTab = 'brief' | 'script' | 'storyboard' | 'delivery';
 interface ProductionSummary { id: string; topic: string; targetDurationMin: number; status: string; estimatedCreditsMin: number; projectId: string | null; updatedAt: string }
+type NormalizedTopic = { title?: string; topic?: string; hook?: string; centralTension?: string; viewerTakeaway?: string; entities?: string[] };
+type ReadinessCriterion = { id: string; label: string; complete: boolean };
+type PlannedShot = {
+  index: number; sceneNumber?: number; timecode?: string; shotType?: string; visualThread?: string;
+  storyFunction?: string; chapter?: string; sceneDescription?: string; durationSeconds?: number;
+  narrativeChange?: string; cameraDirection?: string; transition?: string; audioDirection?: string;
+  previousShotSummary?: string; continuityContract?: { preserve?: string[]; change?: string[] };
+  nextShotSetup?: string; referenceRequirements?: { characterReference?: string; previousFrame?: boolean };
+  imagePrompt?: string;
+};
 interface Production extends ProductionSummary {
-  audience: string | null; research: any; strategy: any; script: any; storyboard: any[];
-  normalizedTopic?: any; narration?: any; captions?: any; audio?: any; seo: any; thumbnailConcepts: any[]; productionMetrics?: any;
+  audience: string | null;
+  research?: { status?: string; disclaimer?: string; normalizedTopic?: NormalizedTopic; angles?: { angle: string; tension?: string; proof?: string; questions?: string[] }[] };
+  strategy?: { positioning?: string; format?: string; tone?: string; plannerEngine?: string; plannerFallback?: string; normalizedTopic?: NormalizedTopic; centralQuestion?: string; viewerPromise?: string; objective?: string; keywords?: string[]; reviewGates?: { stage: string; criteria: string }[]; continuityReport?: { status?: string; issues?: { code?: string; sceneNumber: number; message: string }[] } };
+  script?: { status?: string; targetWords?: number; ttsText?: string; sections?: { name: string; timecode?: string; wordTarget?: number; draftStatus?: string; purpose?: string; narration?: string; retentionDevice?: string; editorNotes?: string }[] };
+  storyboard: PlannedShot[];
+  normalizedTopic?: NormalizedTopic;
+  narration?: { totalWords: number; estimatedDurationSeconds: number; ttsText?: string };
+  captions?: { count?: number; srt?: string };
+  audio?: { status?: string };
+  seo?: { titles?: string[] };
+  thumbnailConcepts?: { title: string; composition?: string; prompt?: string }[];
+  productionMetrics?: { readinessCriteria?: ReadinessCriterion[]; openResearchTasks?: number };
 }
+
+const storyboardUrl = (id: string) => `/studio-v2?project_id=${encodeURIComponent(id)}&view=storyboard`;
 
 const tabs: { id: StudioTab; label: string; kicker: string }[] = [
   { id: 'brief', label: '01 Brief', kicker: 'Strategy & research' },
@@ -29,6 +52,7 @@ const stageGuidance: Record<StudioTab, { title: string; description: string; nex
 
 export default function YoutubePlannerPage() {
   const { token } = useAuth();
+  const router = useRouter();
   const [productions, setProductions] = useState<ProductionSummary[]>([]);
   const [selected, setSelected] = useState<Production | null>(null);
   const [tab, setTab] = useState<StudioTab>('brief');
@@ -65,10 +89,12 @@ export default function YoutubePlannerPage() {
     try {
       const data = await api.getYoutubeProductions();
       setProductions(data);
-    } catch (err: any) { setError(err.message || 'Failed loading productions'); }
+    } catch (err: unknown) { setError((err instanceof Error ? err.message : '') || 'Failed loading productions'); }
     finally { setLoading(false); }
   }, [token]);
 
+  // Refresh the saved plans when the authenticated session changes.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void loadProductions(); }, [loadProductions]);
 
   const createPlan = async (event: React.FormEvent) => {
@@ -82,7 +108,7 @@ export default function YoutubePlannerPage() {
       });
       setSelected(production); setShowBrief(false); setTopic(''); changeTab('brief');
       await loadProductions();
-    } catch (err: any) { setError(err.message || 'Failed creating production plan'); }
+    } catch (err: unknown) { setError((err instanceof Error ? err.message : '') || 'Failed creating production plan'); }
     finally { setPlanning(false); }
   };
 
@@ -95,7 +121,7 @@ export default function YoutubePlannerPage() {
       if (request !== selectionRequest.current) return;
       setSelected(production); setShowBrief(false); changeTab(production.projectId || production.narration ? 'delivery' : 'brief');
     }
-    catch (err: any) { if (request === selectionRequest.current) setError(err.message || 'Failed loading production'); }
+    catch (err: unknown) { if (request === selectionRequest.current) setError((err instanceof Error ? err.message : '') || 'Failed loading production'); }
     finally { if (request === selectionRequest.current) setOpening(false); }
   };
 
@@ -104,9 +130,10 @@ export default function YoutubePlannerPage() {
     setProjectCreating(true); setError('');
     try {
       const result = await api.createProjectFromYoutubeProduction(selected.id);
+      if (!result.project_id) throw new Error('No storyboard project was returned. Try reopening the plan.');
       setSelected({ ...selected, projectId: result.project_id, status: 'project_created' });
-      await loadProductions();
-    } catch (err: any) { setError(err.message || 'Failed creating storyboard project'); }
+      router.push(storyboardUrl(result.project_id));
+    } catch (err: unknown) { setError((err instanceof Error ? err.message : '') || 'Failed creating storyboard project'); }
     finally { setProjectCreating(false); }
   };
 
@@ -116,13 +143,13 @@ export default function YoutubePlannerPage() {
     try {
       const production = await api.createYoutubeNarrationPackage(selected.id, { words_per_minute: wordsPerMinute });
       setSelected(production); await loadProductions();
-    } catch (err: any) { setError(err.message || 'Failed preparing narration package'); }
+    } catch (err: unknown) { setError((err instanceof Error ? err.message : '') || 'Failed preparing narration package'); }
     finally { setNarrationPreparing(false); }
   };
 
   const totalStoryboardSeconds = useMemo(() => selected?.storyboard?.reduce((sum, scene) => sum + Number(scene.durationSeconds || 0), 0) || 0, [selected]);
   const stepIndex = tabs.findIndex((item) => item.id === tab);
-  const projectLink = selected?.projectId ? `/projects?project_id=${encodeURIComponent(selected.projectId)}` : '/projects';
+  const projectLink = selected?.projectId ? storyboardUrl(selected.projectId) : '/studio-v2';
 
   if (!token) return <div className="glass-card youtube-empty"><h2>Sign in to open Production Studio</h2><p>Develop evidence-led scripts, shot plans, narration, and delivery packages.</p></div>;
 
@@ -191,7 +218,7 @@ export default function YoutubePlannerPage() {
               <div className="youtube-header-actions">
                 <span className="youtube-status">{selected.projectId ? 'Edit project created' : selected.narration ? 'Timing package prepared' : 'Draft plan created'}</span>
                 {selected.projectId
-                  ? <a className="btn btn-secondary" href={projectLink}>Open edit project</a>
+                  ? <a className="btn btn-secondary" href={projectLink}>Open in Studio V2</a>
                   : null}
               </div>
               <div className="youtube-metrics">
@@ -219,8 +246,8 @@ export default function YoutubePlannerPage() {
             <footer className="glass-card youtube-stage-footer">
               {stepIndex > 0 ? <button className="btn btn-secondary" onClick={() => changeTab(tabs[stepIndex - 1].id)}>Back to {tabs[stepIndex - 1].id}</button> : <span>You can return to any stage at any time.</span>}
               {tab !== 'delivery' ? <button className="btn btn-primary" onClick={() => changeTab(tabs[stepIndex + 1].id)}>{stageGuidance[tab].next}</button> : <div>
-                <p>{selected.projectId ? 'Your planned shots are saved in your edit project. Open it to edit scenes and generate media.' : `Send up to 24 planned shots to a new project. This does not generate media or spend generation credits.${(selected.storyboard?.length || 0) > 24 ? ' Only the first 24 shots will be copied.' : ''}`}</p>
-                {selected.projectId ? <a className="btn btn-primary" href={projectLink}>Continue in edit project</a> : <button className="btn btn-primary" onClick={() => void createProject()} disabled={busy || !selected.storyboard?.length}>{projectCreating ? 'Creating…' : 'Send to edit project'}</button>}
+                <p>{selected.projectId ? 'Your planned shots are saved in the same project. Open the storyboard in Studio V2 or use the scene editor for timeline work.' : `Send up to 24 planned shots to a new project. This does not generate media or spend generation credits.${(selected.storyboard?.length || 0) > 24 ? ' Only the first 24 shots will be copied.' : ''}`}</p>
+                {selected.projectId ? <a className="btn btn-primary" href={projectLink}>Continue in Studio V2</a> : <button className="btn btn-primary" onClick={() => void createProject()} disabled={busy || !selected.storyboard?.length}>{projectCreating ? 'Creating…' : 'Send to Studio'}</button>}
                 {!selected.storyboard?.length && !selected.projectId && <p role="status">This plan has no shots to send. Create a new production plan from your brief to try again.</p>}
               </div>}
             </footer>
@@ -242,7 +269,7 @@ function readinessCriteria(production: Production) {
     { id: 'storyboard_approval', label: 'Storyboard approval', complete: production.strategy?.continuityReport?.status === 'approved' },
     { id: 'audio_generation', label: 'Audio generation', complete: production.audio?.status === 'generated' },
   ];
-  return base.map((criterion: any) => {
+  return base.map((criterion) => {
     if (criterion.id === 'audio_generation') return { ...criterion, complete: production.audio?.status === 'generated' };
     return criterion;
   });
@@ -250,9 +277,9 @@ function readinessCriteria(production: Production) {
 
 function ReadinessChecklist({ production }: { production: Production }) {
   const criteria = readinessCriteria(production);
-  const complete = criteria.filter((item: any) => item.complete);
-  const pending = criteria.filter((item: any) => !item.complete);
-  return <details className="youtube-readiness-details"><summary>Editorial checklist (not required to continue)</summary><p className="youtube-muted">These are production reminders, not locked steps. Source verification, script approval, and audio recording are completed outside this planner. You can review all stages and create an edit project now.</p><div><section><strong>Completed</strong>{complete.map((item: any) => <span key={item.id}>✓ {item.label}</span>)}</section><section><strong>Pending</strong>{pending.map((item: any) => <span key={item.id}>○ {item.label}</span>)}</section></div></details>;
+  const complete = criteria.filter((item) => item.complete);
+  const pending = criteria.filter((item) => !item.complete);
+  return <details className="youtube-readiness-details"><summary>Editorial checklist (not required to continue)</summary><p className="youtube-muted">These are production reminders, not locked steps. Source verification, script approval, and audio recording are completed outside this planner. You can review all stages and create an edit project now.</p><div><section><strong>Completed</strong>{complete.map((item) => <span key={item.id}>✓ {item.label}</span>)}</section><section><strong>Pending</strong>{pending.map((item) => <span key={item.id}>○ {item.label}</span>)}</section></div></details>;
 }
 
 function BriefPanel({ production }: { production: Production }) {
@@ -264,16 +291,16 @@ function BriefPanel({ production }: { production: Production }) {
       <div><span className="youtube-eyebrow">Objective</span><p>{production.strategy?.objective}</p><div className="youtube-chip-row">{production.strategy?.keywords?.map((word: string) => <span key={word}>{word}</span>)}</div></div>
     </section>
     <section className="glass-card"><div className="youtube-section-heading"><div><span className="youtube-eyebrow">Research desk</span><h2>Evidence lanes</h2></div><span className="youtube-warning">Verify sources before publishing</span></div><p className="youtube-muted">{production.research?.disclaimer}</p>
-      <div className="youtube-research-grid">{production.research?.angles?.map((angle: any, index: number) => <article key={angle.angle}><span className="youtube-card-number">{String(index + 1).padStart(2, '0')}</span><h3>{angle.angle}</h3><p>{angle.tension}</p><small>Proof target</small><strong>{angle.proof}</strong><ul>{angle.questions?.slice(0, 2).map((q: string) => <li key={q}>{q}</li>)}</ul></article>)}</div>
+      <div className="youtube-research-grid">{production.research?.angles?.map((angle, index: number) => <article key={angle.angle}><span className="youtube-card-number">{String(index + 1).padStart(2, '0')}</span><h3>{angle.angle}</h3><p>{angle.tension}</p><small>Proof target</small><strong>{angle.proof}</strong><ul>{angle.questions?.slice(0, 2).map((q: string) => <li key={q}>{q}</li>)}</ul></article>)}</div>
     </section>
-    <section className="glass-card"><span className="youtube-eyebrow">Before publishing</span><h2>Editorial review reminders</h2><p className="youtube-muted">Use these checks during your editorial review. There is no approval button to unlock the next stage.</p><div className="youtube-gates">{production.strategy?.reviewGates?.map((gate: any, index: number) => <div key={gate.stage}><span>{index + 1}</span><div><strong>{gate.stage}</strong><p>{gate.criteria}</p></div></div>)}</div></section>
+    <section className="glass-card"><span className="youtube-eyebrow">Before publishing</span><h2>Editorial review reminders</h2><p className="youtube-muted">Use these checks during your editorial review. There is no approval button to unlock the next stage.</p><div className="youtube-gates">{production.strategy?.reviewGates?.map((gate, index: number) => <div key={gate.stage}><span>{index + 1}</span><div><strong>{gate.stage}</strong><p>{gate.criteria}</p></div></div>)}</div></section>
   </div>;
 }
 
 function ScriptPanel({ production }: { production: Production }) {
   return <div className="youtube-panel-stack">
     <section className="glass-card youtube-section-heading"><div><span className="youtube-eyebrow">Writer’s room</span><h2>Timed editorial outline</h2><p className="youtube-muted">Read the draft below to check the story and pacing. Save a copy to write and fact-check your final narration outside this planner, then continue to the storyboard.</p></div><div className="youtube-script-total"><strong>{production.script?.targetWords}</strong><span>words at script lock</span></div></section>
-    <section className="youtube-script-list">{production.script?.sections?.map((section: any, index: number) => <article className="glass-card" key={`${section.name}-${index}`}>
+    <section className="youtube-script-list">{production.script?.sections?.map((section, index: number) => <article className="glass-card" key={`${section.name}-${index}`}>
       <div className="youtube-script-time"><strong>{section.timecode}</strong><small>{section.wordTarget} words</small></div>
       <div><div className="youtube-section-heading"><h3>{section.name}</h3><span className="youtube-status">{section.draftStatus?.replaceAll('_', ' ')}</span></div><p className="youtube-script-purpose">{section.purpose}</p><p>{section.narration}</p>
       <div className="youtube-editor-note"><strong>Retention</strong><span>{section.retentionDevice}</span></div><div className="youtube-editor-note"><strong>Edit note</strong><span>{section.editorNotes}</span></div></div>
@@ -285,7 +312,7 @@ function StoryboardPanel({ production }: { production: Production }) {
   const continuityReport = production.strategy?.continuityReport;
   return <div className="youtube-panel-stack">
     <section className="glass-card youtube-section-heading"><div><span className="youtube-eyebrow">Shot deck</span><h2>{production.storyboard?.length} purposeful shots</h2><p className="youtube-muted">Characters appear only when they advance the story. Thematic, visual, causal, and audio threads connect the remaining shots.</p></div><span className="youtube-warning">{continuityReport?.issues?.length ? `${continuityReport.issues.length} continuity notes` : 'Continuity mapped'}</span></section>
-    <section className="youtube-shot-grid">{production.storyboard?.map((scene: any) => <article className="glass-card youtube-shot-card" key={scene.index}>
+    <section className="youtube-shot-grid">{production.storyboard?.map((scene) => <article className="glass-card youtube-shot-card" key={scene.index}>
       <div className="youtube-shot-top"><span>{String(scene.sceneNumber || scene.index + 1).padStart(2, '0')}</span><strong>{scene.timecode}</strong></div>
       <div className="youtube-shot-frame"><span>{scene.shotType || 'Planned shot'}</span><small>{scene.visualThread || scene.storyFunction}</small></div>
       <h3>{scene.chapter}</h3><p>{scene.sceneDescription}</p>
@@ -299,19 +326,19 @@ function StoryboardPanel({ production }: { production: Production }) {
       </details>
       <details><summary>Generation brief</summary><p>{scene.imagePrompt}</p></details>
     </article>)}</section>
-    {continuityReport?.issues?.length ? <section className="glass-card"><span className="youtube-eyebrow">Continuity review</span><h3>{continuityReport.status?.replaceAll('_', ' ')}</h3><ul>{continuityReport.issues.map((issue: any, index: number) => <li key={`${issue.code}-${issue.sceneNumber}-${index}`}>Shot {issue.sceneNumber}: {issue.message}</li>)}</ul></section> : null}
+    {continuityReport?.issues?.length ? <section className="glass-card"><span className="youtube-eyebrow">Continuity review</span><h3>{continuityReport.status?.replaceAll('_', ' ')}</h3><ul>{continuityReport.issues.map((issue, index: number) => <li key={`${issue.code}-${issue.sceneNumber}-${index}`}>Shot {issue.sceneNumber}: {issue.message}</li>)}</ul></section> : null}
   </div>;
 }
 
 function DeliveryPanel({ production, wordsPerMinute, setWordsPerMinute, prepare, preparing }: { production: Production; wordsPerMinute: number; setWordsPerMinute: (value: number) => void; prepare: () => void; preparing: boolean }) {
   return <div className="youtube-panel-stack">
-    <section className="glass-card youtube-two-column"><div><span className="youtube-eyebrow">Optional ? Narration timing</span><h2>Voice & captions</h2><p className="youtube-muted">Optional: estimate speaking time and draft captions from the current outline. This does not create a voice recording or final video. You can skip this and send your shots to an edit project below.</p></div><div className="youtube-delivery-action"><label className="form-label">Read speed (WPM)<input className="form-input" type="number" min={90} max={210} value={wordsPerMinute} onChange={(e) => setWordsPerMinute(Number(e.target.value))} /></label><button className="btn btn-primary" onClick={prepare} disabled={preparing || !Number.isFinite(wordsPerMinute) || wordsPerMinute < 90 || wordsPerMinute > 210 || !(production.script?.ttsText?.trim() || production.script?.sections?.some((section: any) => section.narration?.trim()))}>{preparing ? 'Preparing…' : production.narration ? 'Rebuild timing package' : 'Prepare timing package'}</button></div></section>
+    <section className="glass-card youtube-two-column"><div><span className="youtube-eyebrow">Optional ? Narration timing</span><h2>Voice & captions</h2><p className="youtube-muted">Optional: estimate speaking time and draft captions from the current outline. This does not create a voice recording or final video. You can skip this and send your shots to an edit project below.</p></div><div className="youtube-delivery-action"><label className="form-label">Read speed (WPM)<input className="form-input" type="number" min={90} max={210} value={wordsPerMinute} onChange={(e) => setWordsPerMinute(Number(e.target.value))} /></label><button className="btn btn-primary" onClick={prepare} disabled={preparing || !Number.isFinite(wordsPerMinute) || wordsPerMinute < 90 || wordsPerMinute > 210 || !(production.script?.ttsText?.trim() || production.script?.sections?.some((section) => section.narration?.trim()))}>{preparing ? 'Preparing…' : production.narration ? 'Rebuild timing package' : 'Prepare timing package'}</button></div></section>
     {(!Number.isFinite(wordsPerMinute) || wordsPerMinute < 90 || wordsPerMinute > 210) && <p role="alert" className="youtube-error">Enter a read speed between 90 and 210 words per minute.</p>}
-    {!(production.script?.ttsText?.trim() || production.script?.sections?.some((section: any) => section.narration?.trim())) && <p className="youtube-muted">This outline has no narration text to time. You can still continue to an edit project.</p>}
+    {!(production.script?.ttsText?.trim() || production.script?.sections?.some((section) => section.narration?.trim())) && <p className="youtube-muted">This outline has no narration text to time. You can still continue to an edit project.</p>}
     {production.narration && <p role="status" className="youtube-muted">Timing package prepared. Review the previews below, then continue to your edit project. Audio has not been generated.</p>}
     {production.narration ? <><section className="glass-card youtube-metrics"><span><strong>{production.narration.totalWords}</strong> current words</span><span><strong>{formatSeconds(production.narration.estimatedDurationSeconds)}</strong> estimated read</span><span><strong>{production.captions?.count || 0}</strong> caption cues</span><span><strong>{production.audio?.status?.replaceAll('_', ' ')}</strong> audio</span></section>
       <section className="youtube-two-column"><article className="glass-card"><span className="youtube-eyebrow">Narration preview</span><textarea className="form-textarea" readOnly rows={14} value={production.narration.ttsText || ''} /></article><article className="glass-card"><span className="youtube-eyebrow">Caption preview</span><pre className="youtube-caption-preview">{production.captions?.srt?.slice(0, 2200)}</pre></article></section></> :
       <section className="glass-card youtube-empty"><h3>No timing package yet</h3><p>Choose Prepare timing package above to preview draft captions and timing, or continue to an edit project below. No approval is needed to continue.</p></section>}
-    <section className="glass-card"><span className="youtube-eyebrow">Release desk</span><h2>Packaging concepts</h2><div className="youtube-release-grid"><div><h3>Title directions</h3><ol>{production.seo?.titles?.map((title: string) => <li key={title}>{title}</li>)}</ol></div>{production.thumbnailConcepts?.map((concept: any) => <article key={concept.title}><span>Thumbnail route</span><h3>{concept.title}</h3><p>{concept.composition}</p><small>{concept.prompt}</small></article>)}</div></section>
+    <section className="glass-card"><span className="youtube-eyebrow">Release desk</span><h2>Packaging concepts</h2><div className="youtube-release-grid"><div><h3>Title directions</h3><ol>{production.seo?.titles?.map((title: string) => <li key={title}>{title}</li>)}</ol></div>{production.thumbnailConcepts?.map((concept) => <article key={concept.title}><span>Thumbnail route</span><h3>{concept.title}</h3><p>{concept.composition}</p><small>{concept.prompt}</small></article>)}</div></section>
   </div>;
 }

@@ -13,6 +13,8 @@ interface ExistingGenerationResponse {
 export interface ImageGenerationRequest {
   prompt: string;
   projectId?: string;
+  storyboardSceneId?: string;
+  referenceStorageObjectId?: string;
 }
 
 export interface GenerationOptions {
@@ -103,11 +105,15 @@ export async function generateImage(
       model: IMAGE_ADAPTER.model,
       prompt,
       project_id: request.projectId,
+      storyboard_scene_id: request.storyboardSceneId,
       params: {
         aspect_ratio: "1:1",
         resolution: "1K",
         output_format: "jpg",
         variations: 1,
+        reference_image_ids: request.referenceStorageObjectId
+          ? [request.referenceStorageObjectId]
+          : undefined,
       },
     }, { signal: options.signal }) as ExistingGenerationResponse;
 

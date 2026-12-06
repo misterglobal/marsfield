@@ -24,8 +24,10 @@ test('creates a YouTube dry-run plan and converts it to a storyboard project', a
     seo: { titles: ['The Hidden Story of the Sogdians'], tags: ['history'] },
     thumbnailConcepts: [{ title: 'The hidden story', prompt: 'Cinematic thumbnail.' }],
   };
-  let createPayload: any;
-  let narrationPayload: any;
+  let createPayload: unknown;
+  let shotPayload: unknown;
+  let projectCreates = 0;
+  let narrationPayload: unknown;
 
   await authenticate(page);
   await mockApi(page, {
@@ -35,10 +37,15 @@ test('creates a YouTube dry-run plan and converts it to a storyboard project', a
       await route.fulfill({ status: 201, json: { ...production, credits_charged: 0 } });
     },
     'GET /api/v1/youtube/productions/yt-prod-1': production,
-    'GET /api/v1/projects': [{ id: 'other-project', name: 'Unrelated project', _count: { scenes: 0, assets: 0, predictions: 0 } }],
-    'GET /api/v1/projects/project-youtube': { id: 'project-youtube', name: 'YouTube: The Sogdians and the Silk Road', scenes: [], _count: { scenes: 0, assets: 0, predictions: 0 } },
+    'GET /api/v1/projects': [{ id: 'other-project', name: 'Unrelated project' }, { id: 'project-youtube', name: 'YouTube: The Sogdians and the Silk Road' }],
+    'GET /api/v1/projects/project-youtube': { id: 'project-youtube', name: 'YouTube: The Sogdians and the Silk Road', scenes: [{ id: 'desert-shot', index: 0, title: 'Desert crossing', prompt: 'Ancient traders cross the desert.', durationSeconds: 24 }] },
     'POST /api/v1/youtube/productions/yt-prod-1/create-project': async (route) => {
+      projectCreates++;
       await route.fulfill({ status: 201, json: { project_id: 'project-youtube', project: { id: 'project-youtube', name: 'YouTube: The Sogdians and the Silk Road' } } });
+    },
+    'POST /api/v1/generate': async (route) => {
+      shotPayload = route.request().postDataJSON();
+      await route.fulfill({ status: 200, json: { id: 'shot-image', status: 'succeeded', output_url: 'https://example.com/shot.webp', credits_charged: 1 } });
     },
     'POST /api/v1/youtube/productions/yt-prod-1/narration-package': async (route) => {
       narrationPayload = route.request().postDataJSON();
@@ -83,11 +90,19 @@ test('creates a YouTube dry-run plan and converts it to a storyboard project', a
   await expect(page.locator('textarea[readonly]')).toHaveValue('There is a hidden story.');
   expect(narrationPayload).toMatchObject({ words_per_minute: 150 });
 
-  await page.getByRole('button', { name: 'Send to edit project' }).click();
-  await expect(page.getByRole('link', { name: 'Open edit project' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Continue in edit project' })).toHaveAttribute('href', '/projects?project_id=project-youtube');
-  await page.getByRole('link', { name: 'Continue in edit project' }).click();
-  await expect(page.getByRole('heading', { name: 'YouTube: The Sogdians and the Silk Road', exact: true })).toBeVisible();
+  await page.evaluate(() => localStorage.setItem('marsfield_studio_v2_project_user-owned', 'other-project'));
+  await page.getByRole('button', { name: 'Send to Studio' }).click();
+  await expect(page).toHaveURL(/\/studio-v2\?project_id=project-youtube&view=storyboard/);
+  await expect(page.getByRole('heading', { name: 'YouTube: The Sogdians and the Silk Road', level: 1, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Desert crossing' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open scene editor' })).toHaveAttribute('href', '/projects?project_id=project-youtube');
+  expect(shotPayload).toBeUndefined();
+  await page.getByRole('button', { name: 'Use shot prompt' }).click();
+  await expect(page.locator('#studio-v2-prompt')).toHaveValue('Ancient traders cross the desert.');
+  await page.getByRole('button', { name: 'Create image' }).click();
+  await expect.poll(() => shotPayload).toMatchObject({ project_id: 'project-youtube', storyboard_scene_id: 'desert-shot' });
+  expect(projectCreates).toBe(1);
+
 });
 
 test('saved plans resume delivery and a failed handoff can be retried without timing', async ({ page }) => {
@@ -102,6 +117,8 @@ test('saved plans resume delivery and a failed handoff can be retried without ti
   await mockApi(page, {
     'GET /api/v1/youtube/productions': [production],
     'GET /api/v1/youtube/productions/saved-plan': production,
+    'GET /api/v1/projects': [{ id: 'saved-project', name: 'Saved story project' }],
+    'GET /api/v1/projects/saved-project': { id: 'saved-project', scenes: [] },
     'POST /api/v1/youtube/productions/saved-plan/create-project': async (route) => {
       attempts++;
       await route.fulfill(attempts === 1
@@ -117,10 +134,26 @@ test('saved plans resume delivery and a failed handoff can be retried without ti
   await page.getByLabel('Read speed (WPM)').fill('20');
   await expect(page.getByRole('button', { name: 'Rebuild timing package' })).toBeDisabled();
   await expect(page.getByRole('alert').filter({ hasText: 'between 90 and 210' })).toBeVisible();
-  await page.getByRole('button', { name: 'Send to edit project' }).click();
+  await page.getByRole('button', { name: 'Send to Studio' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Could not create project' })).toBeVisible();
-  await page.getByRole('button', { name: 'Send to edit project' }).click();
-  await expect(page.getByRole('link', { name: 'Continue in edit project' })).toHaveAttribute('href', '/projects?project_id=saved-project');
+  await page.getByRole('button', { name: 'Send to Studio' }).click();
+  await expect(page).toHaveURL(/\/studio-v2\?project_id=saved-project&view=storyboard/);
+  await expect(page.getByRole('heading', { name: 'Saved story project', level: 1 })).toBeVisible();
+  await expect(page.getByText('No shots yet.')).toBeVisible();
   expect(attempts).toBe(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('a linked storyboard outside the owned workspace is not loaded', async ({ page }) => {
+  const requested: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/api/v1/')) requested.push(request.url());
+  });
+  await authenticate(page);
+  await mockApi(page, { 'GET /api/v1/projects': [{ id: 'other-project', name: 'My project' }] });
+  await page.goto('/studio-v2?project_id=unknown&view=storyboard');
+  await expect(page.getByRole('heading', { name: 'Project unavailable' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'My project' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create image' })).toHaveCount(0);
+  expect(requested.some((url) => url.includes('/projects/unknown') || url.includes('project_id=unknown'))).toBe(false);
 });

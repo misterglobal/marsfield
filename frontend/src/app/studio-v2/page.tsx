@@ -8,14 +8,15 @@ export const metadata: Metadata = {
 };
 
 interface StudioV2PageProps {
-  searchParams: Promise<{ simulateFailure?: string }>;
+  searchParams: Promise<{ simulateFailure?: string; project_id?: string | string[]; view?: string | string[] }>;
 }
 
 export default async function StudioV2Page({ searchParams }: StudioV2PageProps) {
-  const { simulateFailure } = await searchParams;
+  const { simulateFailure, project_id, view } = await searchParams;
 
   const shouldSimulateFailure =
     process.env.STUDIO_V2_FAILURE_TEST === "enabled" && simulateFailure === "1";
 
-  return <StudioV2FailureProbe enabled={shouldSimulateFailure}><StudioShell /></StudioV2FailureProbe>;
+  const projectId = typeof project_id === "string" && /^[a-z0-9_-]{1,100}$/i.test(project_id) ? project_id : undefined;
+  return <StudioV2FailureProbe enabled={shouldSimulateFailure}><StudioShell projectId={projectId} openStoryboard={view === "storyboard"} /></StudioV2FailureProbe>;
 }
