@@ -18,6 +18,7 @@ interface StudioState {
   jobs: GenerationJob[];
   selectedProjectId: EntityId | null;
   selectedAssetId: EntityId | null;
+  selectedSceneId: EntityId | null;
   projectsLoading: boolean;
   assetsLoading: boolean;
   loadError: string | null;
@@ -28,6 +29,8 @@ interface StudioState {
 
 type StudioAction =
   | { type: "select-project"; projectId: EntityId | null }
+  | { type: "use-scene"; sceneId: EntityId; prompt: string }
+  | { type: "clear-scene" }
   | { type: "select-asset"; assetId: EntityId | null }
   | { type: "set-composer-draft"; value: string }
   | { type: "set-inspector-open"; open: boolean }
@@ -36,7 +39,7 @@ type StudioAction =
   | { type: "replace-jobs"; jobs: GenerationJob[] }
   | { type: "upsert-job"; job: GenerationJob }
   | { type: "restore-workspace"; projectId: EntityId | null; composerDraft: string }
-  | { type: "replace-projects"; projects: Project[] }
+  | { type: "replace-projects"; projects: Project[]; requestedProjectId?: EntityId }
   | { type: "replace-assets"; assets: Asset[] }
   | { type: "set-load-error"; message: string | null }
   | { type: "set-projects-loading"; loading: boolean }
@@ -49,6 +52,7 @@ const initialState: StudioState = {
   jobs: [],
   selectedProjectId: null,
   selectedAssetId: null,
+  selectedSceneId: null,
   projectsLoading: true,
   assetsLoading: true,
   loadError: null,
@@ -65,7 +69,12 @@ const initialState: StudioState = {
 function studioReducer(state: StudioState, action: StudioAction): StudioState {
   switch (action.type) {
     case "select-project":
-      return { ...state, selectedProjectId: action.projectId, selectedAssetId: null };
+      if (state.selectedProjectId === action.projectId) return state;
+      return { ...state, selectedProjectId: action.projectId, selectedAssetId: null, selectedSceneId: null, assets: [], assetsLoading: true };
+    case "use-scene":
+      return { ...state, selectedSceneId: action.sceneId, workspace: { ...state.workspace, composerDraft: action.prompt } };
+    case "clear-scene":
+      return { ...state, selectedSceneId: null };
     case "select-asset":
       return { ...state, selectedAssetId: action.assetId };
     case "set-composer-draft":
@@ -98,8 +107,8 @@ function studioReducer(state: StudioState, action: StudioAction): StudioState {
       return {
         ...state,
         projects: action.projects,
-        selectedProjectId: state.selectedProjectId && action.projects.some((project) => project.id === state.selectedProjectId)
-          ? state.selectedProjectId
+        selectedProjectId: action.projects.some((project) => project.id === (action.requestedProjectId ?? state.selectedProjectId))
+          ? action.requestedProjectId ?? state.selectedProjectId
           : null,
         projectsLoading: false,
       };
@@ -161,24 +170,26 @@ function normalizeAsset(asset: Record<string, unknown>): Asset {
   };
 }
 
-export function StudioProvider({ children, userId }: PropsWithChildren<{ userId?: string }>) {
+export function StudioProvider({ children, userId, requestedProjectId }: PropsWithChildren<{ userId?: string; requestedProjectId?: string }>) {
   const [state, dispatch] = useReducer(studioReducer, initialState);
 
   useEffect(() => {
     dispatch(userId ? {
       type: "reset-user",
       userId,
-      projectId: localStorage.getItem(projectKey(userId)),
+      projectId: requestedProjectId ? null : localStorage.getItem(projectKey(userId)),
       composerDraft: localStorage.getItem(draftKey(userId)) || "",
     } : { type: "reset-user", userId: null, projectId: null, composerDraft: "" });
-  }, [userId]);
+  }, [userId, requestedProjectId]);
 
   useEffect(() => {
     if (!state.restored || !userId) return;
+    if (requestedProjectId && state.projectsLoading) return;
+    if (requestedProjectId && !state.selectedProjectId) return;
     if (state.selectedProjectId) localStorage.setItem(projectKey(userId), state.selectedProjectId);
     else localStorage.removeItem(projectKey(userId));
     localStorage.setItem(draftKey(userId), state.workspace.composerDraft);
-  }, [state.restored, state.selectedProjectId, state.workspace.composerDraft, userId]);
+  }, [state.restored, state.selectedProjectId, state.workspace.composerDraft, state.projectsLoading, userId, requestedProjectId]);
 
   useEffect(() => {
     if (!userId || !state.restored) return;
@@ -189,7 +200,7 @@ export function StudioProvider({ children, userId }: PropsWithChildren<{ userId?
       .then((projects: Record<string, unknown>[]) => {
         if (!active) return;
         const normalized = projects.map(normalizeProject);
-        dispatch({ type: "replace-projects", projects: normalized });
+        dispatch({ type: "replace-projects", projects: normalized, requestedProjectId });
       })
       .catch((error: unknown) => {
         if (active) {
@@ -198,10 +209,11 @@ export function StudioProvider({ children, userId }: PropsWithChildren<{ userId?
         }
       });
     return () => { active = false; };
-  }, [userId, state.restored]);
+  }, [userId, state.restored, requestedProjectId]);
 
+  const canLoadAssets = !requestedProjectId || (!state.projectsLoading && Boolean(state.selectedProjectId));
   useEffect(() => {
-    if (!userId || !state.restored) return;
+    if (!userId || !state.restored || !canLoadAssets) return;
     let active = true;
     dispatch({ type: "set-assets-loading", loading: true });
     dispatch({ type: "set-load-error", message: null });
@@ -216,7 +228,7 @@ export function StudioProvider({ children, userId }: PropsWithChildren<{ userId?
         }
       });
     return () => { active = false; };
-  }, [userId, state.restored, state.selectedProjectId]);
+  }, [userId, state.restored, state.selectedProjectId, canLoadAssets]);
   const value = useMemo<StudioContextValue>(() => ({
     state,
     dispatch,

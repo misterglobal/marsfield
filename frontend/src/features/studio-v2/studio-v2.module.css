@@ -140,3 +140,11 @@
 @media (prefers-reduced-motion: reduce) {
   .navigation, .inspector { transition: none; }
 }
+
+.storyboard { width: min(58rem, 100%); min-width: 0; align-self: start; }
+.storyboard h2, .storyboard h3 { margin-block: .25rem; }
+.storyboard p { color: var(--mf-text-secondary); overflow-wrap: anywhere; }
+.storyboard a { display: inline-block; margin-block: 1rem; color: var(--mf-action-primary); text-decoration: underline; }
+.shotGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 1rem; list-style: none; margin-block: 1.2rem; padding: 0; }
+.shot { display: grid; align-content: start; gap: .35rem; min-width: 0; padding: 1rem; background: var(--mf-surface-panel); border: 1px solid var(--mf-border-subtle); border-radius: var(--mf-radius-md); }
+.shot button, .storyboardToggle { width: fit-content; padding: .35rem .65rem; margin-block-start: .3rem; text-align: left; background: var(--mf-surface-raised); color: var(--mf-text-primary); border: 1px solid var(--mf-border-strong); border-radius: var(--mf-radius-md); }

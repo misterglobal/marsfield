@@ -1,8 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/app/layout";
+import { ProjectStoryboard } from "./ProjectStoryboard";
 import { generateImage } from "./generation-service";
 import { EmptyState, IconButton, SegmentedControl, StudioRegion } from "./StudioPrimitives";
 import { StudioProvider, useStudio } from "./state";
@@ -105,6 +106,7 @@ function StudioComposer() {
         {
           prompt: state.workspace.composerDraft,
           projectId: state.selectedProjectId ?? undefined,
+          storyboardSceneId: state.selectedSceneId ?? undefined,
           referenceStorageObjectId: state.assets.find((asset) => asset.id === state.selectedAssetId && asset.kind === "image")?.storageObjectId,
         },
         {
@@ -150,13 +152,15 @@ function StudioComposer() {
       </div>
       <div className={styles.composerMeta}>
         <span>{state.assets.some((asset) => asset.id === state.selectedAssetId && asset.kind === "image" && asset.storageObjectId) ? "1 image reference attached" : "No references attached"}</span>
+        {state.selectedSceneId && <button type="button" className={styles.cancelButton} onClick={() => dispatch({ type: "clear-scene" })}>Detach storyboard shot</button>}
         <span>Image generation · {activeJob ? `${activeJob.credits.charged} credits charged` : "existing Marsfield API"}</span>
       </div>
     </form>
   );
 }
 
-function StudioWorkspace() {
+function StudioWorkspace({ openStoryboard, projectId }: { openStoryboard?: boolean; projectId?: string }) {
+  const [showStoryboard, setShowStoryboard] = useState(Boolean(openStoryboard));
   const { state, selectedProject, dispatch } = useStudio();
   const activeJob = state.jobs[0];
 
@@ -176,6 +180,7 @@ function StudioWorkspace() {
         <div>
           <span className={styles.eyebrow}>Creative work first</span>
           <h1>{selectedProject?.name ?? "All creative work"}</h1>
+          {selectedProject && <button type="button" className={styles.storyboardToggle} aria-pressed={showStoryboard} onClick={() => setShowStoryboard(!showStoryboard)}>{showStoryboard ? "Show workspace" : "Show storyboard"}</button>}
         </div>
         <div className={styles.workspaceTools}>
           <SegmentedControl
@@ -197,6 +202,14 @@ function StudioWorkspace() {
       <StudioRegion label="Creative workspace" className={styles.canvas}>
         {state.loadError ? (
           <EmptyState eyebrow="Workspace unavailable" title="We couldn't load your workspace" description={state.loadError} />
+        ) : projectId && !selectedProject ? (
+          state.projectsLoading && state.activeUserId ? <p role="status">Loading project…</p> : <EmptyState eyebrow="Storyboard" title="Project unavailable" description="Sign in with the account that owns this project, or choose another project." />
+        ) : showStoryboard && selectedProject ? (
+          <ProjectStoryboard key={selectedProject.id} projectId={selectedProject.id} onUseShot={(sceneId, prompt) => {
+            dispatch({ type: "use-scene", sceneId, prompt });
+            setShowStoryboard(false);
+            document.getElementById("studio-v2-prompt")?.focus();
+          }} />
         ) : activeJob ? (
           <article className={styles.generationCard} aria-live="polite" data-error-code={activeJob.error?.code}>
             <span className={styles.eyebrow}>Image generation</span>
@@ -252,22 +265,22 @@ function StudioWorkspace() {
           />
         )}
       </StudioRegion>
-      <StudioComposer />
+      {(!projectId || selectedProject) && <StudioComposer />}
     </div>
   );
 }
 
-function StudioFrame() {
+function StudioFrame(props: { openStoryboard?: boolean; projectId?: string }) {
   return (
     <div className={styles.studioV2} data-testid="studio-v2-shell">
       <StudioNavigation />
-      <StudioWorkspace />
+      <StudioWorkspace {...props} />
       <StudioInspector />
     </div>
   );
 }
 
-export function StudioShell() {
+export function StudioShell({ projectId, openStoryboard }: { projectId?: string; openStoryboard?: boolean }) {
   const { user } = useAuth();
-  return <StudioProvider userId={user?.id}><StudioFrame /></StudioProvider>;
+  return <StudioProvider key={JSON.stringify([user?.id, projectId, openStoryboard])} userId={user?.id} requestedProjectId={projectId}><StudioFrame projectId={projectId} openStoryboard={openStoryboard} /></StudioProvider>;
 }
