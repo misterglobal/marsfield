@@ -7,6 +7,7 @@ import { normalizeTimelineClip } from '../services/timeline-export.service';
 import { rateLimit } from '../middleware/rate-limit.middleware';
 import { finalizeGenerationReservation, GenerationGateError, reserveGeneration } from '../services/free-tier-risk.service';
 import { getRemoteVideoDuration } from '../services/media-probe.service';
+import { STORYBOARD_IMAGE_WORKFLOWS } from '../services/storyboard-media.service';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -53,52 +54,71 @@ router.get('/:id', authMiddleware, requireScope('projects:read'), async (req: Au
     }
 
     if (req.query.view === 'storyboard') {
-      const imageWorkflows = ['text-to-image', 'image-upscale'];
       const projectFilter = { id: req.params.id, userId: user.id };
-      const [project, covers] = await Promise.all([
+      const attemptByWorkflow = (workflows: string[]) => ({
+        where: { workflow: { in: workflows }, userId: user.id, OR: [{ projectId: req.params.id }, { projectId: null }] },
+        orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
+        take: 1,
+        select: { id: true, status: true, createdAt: true },
+      });
+      const getLatestMedia = (workflows: string[], type: 'image' | 'video') => {
+        const attempt = attemptByWorkflow(workflows);
+        return prisma.storyboardScene.findMany({
+          where: { project: projectFilter },
+          select: { id: true, predictions: {
+            ...attempt,
+            where: { ...attempt.where, status: 'succeeded', outputUrl: { not: null } },
+            select: {
+              id: true,
+              outputUrl: true,
+              createdAt: true,
+              assets: {
+                where: { type, userId: user.id },
+                orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+                take: 1,
+                select: { url: true, thumbnailUrl: true },
+              },
+            },
+          } },
+        });
+      };
+      const videoWorkflows = ['image-to-video'];
+      const [project, imageResults, videoAttempts, videoResults] = await Promise.all([
         prisma.project.findFirst({
           where: projectFilter,
           select: { scenes: {
             orderBy: { index: 'asc' },
             select: {
               id: true, index: true, title: true, prompt: true, durationSeconds: true,
-              predictions: {
-                where: { workflow: { in: imageWorkflows } },
-                orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1,
-                select: { status: true, createdAt: true },
-              },
+              predictions: attemptByWorkflow(STORYBOARD_IMAGE_WORKFLOWS),
             },
           } },
         }),
+        getLatestMedia(STORYBOARD_IMAGE_WORKFLOWS, 'image'),
         prisma.storyboardScene.findMany({
           where: { project: projectFilter },
-          select: { id: true, predictions: {
-            where: { workflow: { in: imageWorkflows }, status: 'succeeded', outputUrl: { not: null } },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1,
-            select: {
-              outputUrl: true,
-              createdAt: true,
-              assets: {
-                where: { type: 'image' },
-                orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 1,
-                select: { url: true, thumbnailUrl: true },
-              },
-            },
-          } },
+          select: { id: true, predictions: attemptByWorkflow(videoWorkflows) },
         }),
+        getLatestMedia(videoWorkflows, 'video'),
       ]);
       if (!project) {
         res.status(404).json({ error: 'Project not found' });
         return;
       }
-      const images = new Map(covers.map((scene) => [scene.id, scene.predictions[0]]));
+      const images = new Map(imageResults.map((scene) => [scene.id, scene.predictions[0]]));
+      const videos = new Map(videoResults.map((scene) => [scene.id, scene.predictions[0]]));
+      const latestVideoAttempts = new Map(videoAttempts.map((scene) => [scene.id, scene.predictions[0]]));
       res.json({ scenes: project.scenes.map(({ predictions, ...scene }) => {
-        const take = images.get(scene.id);
-        const url = take?.assets[0]?.thumbnailUrl || take?.assets[0]?.url || take?.outputUrl;
+        const image = images.get(scene.id);
+        const imageUrl = image?.assets[0]?.thumbnailUrl || image?.assets[0]?.url || image?.outputUrl;
+        const video = videos.get(scene.id);
+        const videoUrl = video?.assets[0]?.url || video?.outputUrl;
         return {
           ...scene,
           latestAttempt: predictions[0] ?? null,
-          image: take && url ? { url, createdAt: take.createdAt } : null,
+          image: image && imageUrl ? { url: imageUrl, createdAt: image.createdAt, predictionId: image.id } : null,
+          latestVideoAttempt: latestVideoAttempts.get(scene.id) ?? null,
+          video: videoUrl ? { url: videoUrl } : null,
         };
       }) });
       return;
