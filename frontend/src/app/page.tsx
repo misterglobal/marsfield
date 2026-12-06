@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useEffectEvent, useCallback, useRef } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from './layout';
 import { CinematicControls } from '@/components/CinematicControls';
@@ -37,6 +37,45 @@ interface LibraryAsset {
   storageObjectId: string | null;
   storageObject?: { mimeType?: string | null; byteSize?: number | null } | null;
   prediction?: { prompt?: string | null; model?: string; workflow?: string } | null;
+}
+
+interface StoryboardKit {
+  id: string;
+  name: string;
+  kind: string;
+  description?: string;
+  promptRules?: string;
+  voice?: string;
+  colors?: string[];
+  fonts?: string[];
+  kitAssets?: { asset: LibraryAsset }[];
+}
+
+interface StoryboardProject {
+  scenes?: { id: string; prompt?: string; durationSeconds?: number }[];
+  kitAssignments?: { brandKit: StoryboardKit }[];
+}
+
+interface GenerationPayload {
+  workflow: string;
+  model: string;
+  prompt: string;
+  project_id?: string;
+  storyboard_scene_id?: string;
+  image_storage_object_id?: string;
+  video_storage_object_id?: string;
+  audio_storage_object_id?: string;
+  params: Record<string, string | number | boolean | string[] | undefined>;
+}
+
+interface PredictionResponse {
+  id: string;
+  status: string;
+  output_url?: string;
+  asset_id?: string;
+  asset_type?: string;
+  variation_index?: number;
+  predictions?: PredictionResponse[];
 }
 
 const KLING_EDIT_PRESETS = [
@@ -178,13 +217,15 @@ export default function StudioPage() {
 
   useEffect(() => {
     if (!token) {
+      // Clear cached project data when the external auth session ends.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setProjects([]);
       setSelectedProjectId('');
       return;
     }
 
     void api.getProjects()
-      .then((data) => setProjects(data.map((project: any) => ({ id: project.id, name: project.name }))))
+      .then((data: ProjectOption[]) => setProjects(data.map((project) => ({ id: project.id, name: project.name }))))
       .catch((error) => console.error('Failed to load projects:', error));
     void loadLibraryAssets();
   }, [token, loadLibraryAssets]);
@@ -198,20 +239,21 @@ export default function StudioPage() {
     const requestedModel = query.get('model');
     if (!projectId || !sceneId) return;
 
-    void api.getProject(projectId).then((project) => {
-      const scene = project.scenes?.find((item: any) => item.id === sceneId);
+    void api.getProject(projectId).then((project: StoryboardProject) => {
+      const scene = project.scenes?.find((item) => item.id === sceneId);
       if (!scene) return;
-      const assignedKits = (project.kitAssignments || []).map((assignment: any) => assignment.brandKit);
+      const assignedKits = (project.kitAssignments || []).map((assignment) => assignment.brandKit);
       const kitReferenceEntries = assignedKits
-        .flatMap((kit: any) => (kit.kitAssets || []).map(({ asset }: any) => ({ kit, asset })))
-        .filter(({ asset }: any) => asset.type === 'image' && asset.storageObjectId)
-        .filter(({ asset }: any, index: number, all: any[]) => all.findIndex((item) => item.asset.storageObjectId === asset.storageObjectId) === index)
+        .flatMap((kit) => (kit.kitAssets || []).map(({ asset }) => ({ kit, asset })))
+        .filter((entry): entry is { kit: StoryboardKit; asset: LibraryAsset & { storageObjectId: string } } =>
+          entry.asset.type === 'image' && Boolean(entry.asset.storageObjectId))
+        .filter(({ asset }, index, all) => all.findIndex((item) => item.asset.storageObjectId === asset.storageObjectId) === index)
         .slice(0, 9);
       const kitReferences: ReferenceFile[] = kitReferenceEntries
-        .map(({ kit, asset }: any) => ({ name: `${kit.name} reference`, id: asset.storageObjectId, url: asset.thumbnailUrl || asset.url, kind: 'image' as const }));
-      const kitGuidance = assignedKits.map((kit: any) => {
+        .map(({ kit, asset }) => ({ name: `${kit.name} reference`, id: asset.storageObjectId, url: asset.thumbnailUrl || asset.url, kind: 'image' as const }));
+      const kitGuidance = assignedKits.map((kit) => {
         const details = [kit.description, kit.promptRules, kit.voice ? `Voice/tone: ${kit.voice}` : '', Array.isArray(kit.colors) && kit.colors.length ? `Colors: ${kit.colors.join(', ')}` : '', Array.isArray(kit.fonts) && kit.fonts.length ? `Fonts: ${kit.fonts.join(', ')}` : ''].filter(Boolean).join(' ');
-        const imageTags = kitReferenceEntries.map((entry: any, index: number) => entry.kit.id === kit.id ? `[Image${index + 1}]` : '').filter(Boolean);
+        const imageTags = kitReferenceEntries.map((entry, index) => entry.kit.id === kit.id ? `[Image${index + 1}]` : '').filter(Boolean);
         return `${kit.kind === 'character' ? 'Character' : 'Brand'} ${kit.name}: ${details}${imageTags.length ? ` Use ${imageTags.join(' and ')} as identity references.` : ''}`;
       }).filter(Boolean);
       setSelectedProjectId(projectId);
@@ -239,6 +281,8 @@ export default function StudioPage() {
     if (!token || (!isVideoEnhance && !isImageUpscale && !isVideoCaption && !isSocialResize)) return;
     const sourceId = isVideoEnhance || isVideoCaption || isSocialResize ? referenceVideos[0]?.id : imageStorageObjectId;
     if (!sourceId) {
+      // A quote belongs to a specific source asset and cannot be reused.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setEnhancementQuote(null);
       setEnhancementQuoteError('');
       return;
@@ -334,6 +378,74 @@ export default function StudioPage() {
   const applyModelControlDefaults = (modelId: string) => {
     getModelDefinition(modelId)?.controls?.forEach((control) => updateDynamicControl(control.key, control.defaultValue));
   };
+
+  const selectWorkflow = (workflowId: string) => {
+    const firstModel = getModelsForWorkflow(workflowId)[0];
+    if (!firstModel) return;
+    setWorkflow(workflowId);
+    setModel(firstModel.id);
+    applyModelControlDefaults(firstModel.id);
+    setDuration(workflowId === 'multimodal-video' ? -1 : 5);
+    setResolution('720p');
+    setImageResolution('1K');
+    setImageOutputFormat('jpg');
+    setRecraftStyle('any');
+    setAspectRatio(workflowId === 'multimodal-video' ? 'adaptive' : workflowId === 'image-to-video' ? 'auto' : '16:9');
+    if (workflowId === 'video-edit') {
+      setKlingEditPreset('custom');
+      setPrompt('');
+      setGenerateAudio(false);
+      setReferenceImages([]);
+      setReferenceVideos([]);
+      setReferenceVideoDuration(null);
+    }
+    if (workflowId === 'video-enhance') {
+      setVariations(1);
+      setPrompt('');
+      setReferenceVideos([]);
+      setReferenceVideoDuration(null);
+    }
+    if (workflowId === 'image-upscale') {
+      setVariations(1);
+      setPrompt('');
+      setImageStorageObjectId('');
+      setImagePreview('');
+      setImageFile(null);
+    }
+    if (workflowId === 'video-caption') {
+      setVariations(1);
+      setPrompt('');
+      setReferenceVideos([]);
+      setReferenceVideoDuration(null);
+      setCaptionPreset('social');
+      setCaptionFontSize(4);
+      setCaptionMaxChars(10);
+    }
+    if (workflowId === 'social-resize') {
+      setVariations(1);
+      setPrompt('');
+      setReferenceVideos([]);
+      setReferenceVideoDuration(null);
+      setResizeFormat('vertical');
+      setResizeMode('crop');
+      setResizeBatchAll(false);
+    }
+  };
+
+  const launchExploreWorkflow = useEffectEvent((workflowId: string) => {
+    selectWorkflow(workflowId);
+  });
+
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const launch = query.get('launch');
+    if (!query.has('asset_id') && !query.has('project_id') &&
+        (launch === 'text-to-image' || launch === 'text-to-video')) {
+      // The browser URL is an external input, read once after hydration.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      launchExploreWorkflow(launch);
+    }
+  }, []);
 
   const uploadReferenceFiles = async (
     files: FileList | null,
@@ -499,8 +611,8 @@ export default function StudioPage() {
       setProjects((current) => [{ id: project.id, name: project.name }, ...current]);
       setSelectedProjectId(project.id);
       setQuickProjectName('');
-    } catch (err: any) {
-      setGenerationError(err.message || 'Failed to create project');
+    } catch (err) {
+      setGenerationError(err instanceof Error ? err.message : 'Failed to create project');
     }
   };
 
@@ -688,6 +800,8 @@ export default function StudioPage() {
       name: asset.prediction?.prompt?.slice(0, 48) || `Library ${asset.type}`,
     };
 
+    // A library deep link supplies the initial studio selection.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setWorkflow(requestedWorkflow);
     setModel(nextModel.id);
     applyModelControlDefaults(nextModel.id);
@@ -849,7 +963,7 @@ export default function StudioPage() {
       const submittedPrompt = supportsCinematicControls
         ? buildCinematicPrompt(prompt, cinematicSettings)
         : prompt;
-      const generatePayload: any = {
+      const generatePayload: GenerationPayload = {
         workflow,
         model,
         prompt: submittedPrompt,
@@ -946,16 +1060,16 @@ export default function StudioPage() {
         generatePayload.audio_storage_object_id = audioStorageObjectId;
       }
 
-      const data = await api.generate(generatePayload);
+      const data: PredictionResponse = await api.generate(generatePayload);
       const resultType = workflow.includes('image') && workflow !== 'image-to-video' ? 'image' : 'video';
-      const returnedPredictions = Array.isArray(data.predictions) ? data.predictions : [{
+      const returnedPredictions: PredictionResponse[] = Array.isArray(data.predictions) ? data.predictions : [{
         id: data.id,
         status: data.status,
         output_url: data.output_url,
         variation_index: 0,
       }];
 
-      setVariationResults(returnedPredictions.map((prediction: any) => ({
+      setVariationResults(returnedPredictions.map((prediction) => ({
         id: prediction.id,
         status: prediction.status,
         url: prediction.output_url,
@@ -978,12 +1092,12 @@ export default function StudioPage() {
         });
         setTimeout(() => setIsGenerating(false), 1500);
       } else {
-        await Promise.all(returnedPredictions.map((prediction: any) =>
+        await Promise.all(returnedPredictions.map((prediction) =>
           pollPrediction(prediction.id, abortController, prediction.variation_index ?? 0)
         ));
       }
-    } catch (err: any) {
-      setGenerationError(err.message || 'Generation request failed');
+    } catch (err) {
+      setGenerationError(err instanceof Error ? err.message : 'Generation request failed');
       setIsGenerating(false);
     }
   };
@@ -1010,57 +1124,8 @@ export default function StudioPage() {
             return (
               <button
                 key={wf.id}
-                onClick={() => {
-                  setWorkflow(wf.id);
-                  const firstModel = getModelsForWorkflow(wf.id)[0];
-                  setModel(firstModel.id);
-                  applyModelControlDefaults(firstModel.id);
-                  setDuration(wf.id === 'multimodal-video' ? -1 : 5);
-                  setResolution('720p');
-                  setImageResolution('1K');
-                  setImageOutputFormat('jpg');
-                  setRecraftStyle('any');
-                  setAspectRatio(wf.id === 'multimodal-video' ? 'adaptive' : wf.id === 'image-to-video' ? 'auto' : '16:9');
-                  if (wf.id === 'video-edit') {
-                    setKlingEditPreset('custom');
-                    setPrompt('');
-                    setGenerateAudio(false);
-                    setReferenceImages([]);
-                    setReferenceVideos([]);
-                    setReferenceVideoDuration(null);
-                  }
-                  if (wf.id === 'video-enhance') {
-                    setVariations(1);
-                    setPrompt('');
-                    setReferenceVideos([]);
-                    setReferenceVideoDuration(null);
-                  }
-                  if (wf.id === 'image-upscale') {
-                    setVariations(1);
-                    setPrompt('');
-                    setImageStorageObjectId('');
-                    setImagePreview('');
-                    setImageFile(null);
-                  }
-                  if (wf.id === 'video-caption') {
-                    setVariations(1);
-                    setPrompt('');
-                    setReferenceVideos([]);
-                    setReferenceVideoDuration(null);
-                    setCaptionPreset('social');
-                    setCaptionFontSize(4);
-                    setCaptionMaxChars(10);
-                  }
-                  if (wf.id === 'social-resize') {
-                    setVariations(1);
-                    setPrompt('');
-                    setReferenceVideos([]);
-                    setReferenceVideoDuration(null);
-                    setResizeFormat('vertical');
-                    setResizeMode('crop');
-                    setResizeBatchAll(false);
-                  }
-                }}
+                onClick={() => selectWorkflow(wf.id)}
+                aria-pressed={isActive}
                 className={`btn ${isActive ? 'btn-primary' : 'btn-secondary'}`}
                 style={{ borderRadius: '12px', fontSize: '0.9rem', padding: '0.6rem 1.2rem' }}
               >

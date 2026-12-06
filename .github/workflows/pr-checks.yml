@@ -96,6 +96,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      # npm 10 misreports the patched qs override as invalid under the backend workspace.
+      - name: Pin npm for dependency validation
+        run: npm install --global npm@11.19.1
       - run: npm ci
       - name: Verify dependency tree
         run: npm ls --all
