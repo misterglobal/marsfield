@@ -156,6 +156,11 @@ export const api = {
   // Projects / storyboards
   getProjects: () => request('/projects'),
   getProject: (id: string) => request(`/projects/${id}`),
+  getProjectStoryboard: (id: string, signal?: AbortSignal) => request(`/projects/${encodeURIComponent(id)}?view=storyboard`, { signal }),
+  updateShotPrompt: (projectId: string, sceneId: string, prompt: string, signal?: AbortSignal): Promise<{ prompt: string }> =>
+    request(`/projects/${encodeURIComponent(projectId)}/storyboard-scenes/${encodeURIComponent(sceneId)}/prompt`, {
+      method: 'PATCH', body: JSON.stringify({ prompt }), signal,
+    }),
   createProject: (payload: any) => request('/projects', {
     method: 'POST',
     body: JSON.stringify(payload),

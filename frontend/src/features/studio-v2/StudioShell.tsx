@@ -205,9 +205,8 @@ function StudioWorkspace({ openStoryboard, projectId }: { openStoryboard?: boole
         ) : projectId && !selectedProject ? (
           state.projectsLoading && state.activeUserId ? <p role="status">Loading project…</p> : <EmptyState eyebrow="Storyboard" title="Project unavailable" description="Sign in with the account that owns this project, or choose another project." />
         ) : showStoryboard && selectedProject ? (
-          <ProjectStoryboard key={selectedProject.id} projectId={selectedProject.id} onUseShot={(sceneId, prompt) => {
+          <ProjectStoryboard key={selectedProject.id} projectId={selectedProject.id} jobs={state.jobs} selectedSceneId={state.selectedSceneId} onUseShot={(sceneId, prompt) => {
             dispatch({ type: "use-scene", sceneId, prompt });
-            setShowStoryboard(false);
             document.getElementById("studio-v2-prompt")?.focus();
           }} />
         ) : activeJob ? (

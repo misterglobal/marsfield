@@ -87,6 +87,7 @@ export async function generateImage(
     id: jobId,
     projectId: request.projectId ?? "studio-v2-unassigned",
     action: "generate-image",
+    storyboardSceneId: request.storyboardSceneId,
     prompt,
     inputAssetIds: [],
     status: "queued",
