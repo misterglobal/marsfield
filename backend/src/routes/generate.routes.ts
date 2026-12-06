@@ -4,6 +4,7 @@ import { authMiddleware, AuthenticatedRequest, requireScope } from '../middlewar
 import { PredictionInput, ReplicateService } from '../services/replicate.service';
 import { queueService } from '../services/queue.service';
 import { quoteGeneration } from '../services/billing.service';
+import { resolveStoryboardFrame } from '../services/storyboard-media.service';
 import { randomUUID } from 'crypto';
 import { createAssetForPrediction, createSupplementaryAssetForPrediction } from '../services/asset.service';
 import { getRemoteImageMegapixels, getRemoteMediaDuration, getRemoteVideoDuration, getRemoteVideoMetadata } from '../services/media-probe.service';
@@ -219,6 +220,14 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
     const isSeedance = SEEDANCE_MODELS.has(model);
     if (workflow === 'multimodal-video' && !isSeedance) {
       res.status(400).json({ error: 'The multimodal-video workflow requires a Seedance 2.0 model' });
+      return;
+    }
+
+    const projectId = typeof req.body.project_id === 'string' ? req.body.project_id : undefined;
+    const storyboardSceneId = typeof req.body.storyboard_scene_id === 'string' ? req.body.storyboard_scene_id : undefined;
+    const storyboardFrameId: unknown = req.body.storyboard_image_prediction_id;
+    if (storyboardFrameId !== undefined && (workflow !== 'image-to-video' || req.body.image_storage_object_id !== undefined)) {
+      res.status(400).json({ error: 'Choose a single starting image for image-to-video' });
       return;
     }
 
@@ -563,7 +572,9 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
         }
       } else {
         const image = workflow === 'image-to-video'
-          ? await resolveOwnedStorageObject(user.id, req.body.image_storage_object_id, 'image/', 'Input image')
+          ? (storyboardFrameId === undefined
+            ? await resolveOwnedStorageObject(user.id, req.body.image_storage_object_id, 'image/', 'Input image')
+            : await resolveStoryboardFrame(prisma, storyboardFrameId, { userId: user.id, projectId, sceneId: storyboardSceneId }))
           : undefined;
         if (workflow === 'image-to-video' && !image) throw new Error('Image-to-video requires a stored image');
         if (model === 'xai/grok-imagine-video-1.5') {
@@ -609,9 +620,6 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
       res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid billing parameters' });
       return;
     }
-    const projectId = typeof req.body.project_id === 'string' ? req.body.project_id : undefined;
-    const storyboardSceneId = typeof req.body.storyboard_scene_id === 'string' ? req.body.storyboard_scene_id : undefined;
-
     if (projectId) {
       const project = await prisma.project.findFirst({
         where: { id: projectId, userId: user.id },
@@ -769,6 +777,7 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
               }
             : {
                 ...(params || {}),
+                ...(typeof storyboardFrameId === 'string' ? { storyboard_image_prediction_id: storyboardFrameId } : {}),
                 seed: Number.isInteger((params as Record<string, unknown> | undefined)?.seed)
                   ? ((params as Record<string, number>).seed + variationIndex)
                   : (params as Record<string, unknown> | undefined)?.seed,

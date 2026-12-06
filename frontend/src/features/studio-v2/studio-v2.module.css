@@ -165,3 +165,6 @@
 .shotEdit textarea { width:100%; min-width:0; padding:.5rem; color:var(--mf-text-primary); background:var(--mf-surface-canvas); border:1px solid var(--mf-border-strong); border-radius:var(--mf-radius-md); resize:vertical; }
 .storyboardToggle[aria-pressed="true"] { border-color:var(--mf-action-primary); }
 .storyboard button:disabled { opacity:.55; cursor:not-allowed; }
+
+.shotVideoPanel { display:grid; min-width:0; gap:.35rem; padding-block-start:.65rem; border-block-start:1px solid var(--mf-border-subtle); }
+.shotVideo { display:block; width:100%; min-width:0; aspect-ratio:16/9; background:var(--mf-surface-canvas); border-radius:var(--mf-radius-md); }
