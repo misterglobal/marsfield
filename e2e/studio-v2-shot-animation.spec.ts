@@ -111,7 +111,7 @@ test('gives legacy shots a starter and resets the draft when the frame changes',
   await prompt.fill('Custom motion for the first frame');
   frame = 'new-frame';
   await page.getByRole('button', { name: 'Refresh shots' }).click();
-  await expect(page.getByRole('alert')).toContainText('The starting image changed');
+  await expect(page.getByRole('alert').filter({ hasText: 'The starting image changed' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Generate video' })).toBeDisabled();
   await page.getByRole('button', { name: 'Close video form' }).click();
   await animate.click();
