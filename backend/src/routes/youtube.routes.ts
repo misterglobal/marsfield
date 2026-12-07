@@ -3,6 +3,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { authMiddleware, AuthenticatedRequest, requireScope } from '../middleware/auth.middleware';
 import { planYoutubeProductionWithAI } from '../services/youtube-ai-planner.service';
 import { createYoutubeNarrationPackage } from '../services/youtube-narration.service';
+import { youtubeShotNotes } from '../services/storyboard-motion.service';
 import { rateLimit } from '../middleware/rate-limit.middleware';
 
 const router = Router();
@@ -127,12 +128,7 @@ router.post('/productions/:id/create-project', authMiddleware, requireScope('pro
           index,
           title: typeof scene.title === 'string' ? scene.title : `Scene ${index + 1}`,
           prompt: typeof scene.imagePrompt === 'string' ? scene.imagePrompt : typeof scene.sceneDescription === 'string' ? scene.sceneDescription : null,
-          notes: [
-            typeof scene.sceneDescription === 'string' ? scene.sceneDescription : '',
-            typeof scene.previousShotSummary === 'string' ? `Continuity in: ${scene.previousShotSummary}` : '',
-            typeof scene.nextShotSetup === 'string' ? `Continuity out: ${scene.nextShotSetup}` : '',
-            typeof scene.visualThread === 'string' ? `Visual thread: ${scene.visualThread}` : '',
-          ].filter(Boolean).join('\n'),
+          notes: youtubeShotNotes(scene),
           durationSeconds: Number.isInteger(scene.durationSeconds) ? scene.durationSeconds : null,
         })),
       });

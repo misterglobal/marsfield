@@ -12,13 +12,14 @@ test('animates a saved starting frame, resumes after reload and keeps media thro
   const first = '2026-12-06T03:01:00Z';
   const retry = '2026-12-06T03:02:00Z';
   const motion = 'Camera slowly pushes toward the rooftops.';
+  const suggestion = 'Hold the rooftops in a wide frame while rain drifts past.';
   await authenticate(page);
   await mockApi(page, {
     'GET /api/v1/projects': [{ id: 'film', name: 'City film' }],
     'GET /api/v1/projects/film': (route) => route.fulfill({ json: { scenes: [
       { id: 'shot-1', index: 0, title: 'Arrival', prompt: 'Wide view at dawn.',
         image: { url: poster, createdAt: first, predictionId: 'saved-frame' },
-        latestVideoAttempt: attempt, video: hasVideo ? { url: clip } : null },
+        suggestedMotion: suggestion, latestVideoAttempt: attempt, video: hasVideo ? { url: clip } : null },
       { id: 'shot-2', index: 1, title: 'Departure', prompt: 'An empty platform.' },
     ] } }),
     'POST /api/v1/generate': async (route) => {
@@ -44,8 +45,17 @@ test('animates a saved starting frame, resumes after reload and keeps media thro
 
   await expect(other.getByRole('button', { name: 'Animate image' })).toHaveCount(0);
   await shot.getByRole('button', { name: 'Animate image' }).click();
+  const prompt = shot.getByRole('textbox', { name: 'Motion prompt for Arrival' });
+  await expect(prompt).toHaveValue(suggestion);
+  await prompt.clear();
   await expect(shot.getByRole('button', { name: 'Generate video' })).toBeDisabled();
-  await shot.getByRole('textbox', { name: 'Motion prompt for Arrival' }).fill(motion);
+  await prompt.fill(motion);
+  await shot.getByRole('button', { name: 'Close video form' }).click();
+  await shot.getByRole('button', { name: 'Animate image' }).click();
+  await expect(prompt).toHaveValue(motion);
+  await shot.getByRole('button', { name: 'Reset to suggestion' }).click();
+  await expect(prompt).toHaveValue(suggestion);
+  await prompt.fill(motion);
   expect(requests).toBe(0);
   await shot.getByRole('button', { name: 'Generate video' }).click();
   await expect(shot.getByText('Video generating', { exact: true })).toBeVisible();
@@ -75,4 +85,36 @@ test('animates a saved starting frame, resumes after reload and keeps media thro
   await expect(posterImage).toBeVisible();
   await expect(player).toBeVisible();
   expect(requests).toBe(2);
+});
+
+
+test('gives legacy shots a starter and resets the draft when the frame changes', async ({ page }) => {
+  let frame = 'old-frame';
+  let requests = 0;
+  await authenticate(page);
+  await mockApi(page, {
+    'GET /api/v1/projects': [{ id: 'film', name: 'City film' }],
+    'GET /api/v1/projects/film': (route) => route.fulfill({ json: { scenes: [
+      { id: 'shot-1', index: 0, title: 'Arrival',
+        image: { url: poster, createdAt: '2026-12-06T03:01:00Z', predictionId: frame } },
+    ] } }),
+    'POST /api/v1/generate': (route) => {
+      requests++;
+      return route.fulfill({ status: 400, json: { error: 'Unexpected video request' } });
+    },
+  });
+  await page.goto('/studio-v2?project_id=film&view=storyboard');
+  const animate = page.getByRole('button', { name: 'Animate image' });
+  const prompt = page.getByRole('textbox', { name: 'Motion prompt for Arrival' });
+  await animate.click();
+  await expect(prompt).toHaveValue(/slow, steady camera push/);
+  await prompt.fill('Custom motion for the first frame');
+  frame = 'new-frame';
+  await page.getByRole('button', { name: 'Refresh shots' }).click();
+  await expect(page.getByRole('alert')).toContainText('The starting image changed');
+  await expect(page.getByRole('button', { name: 'Generate video' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Close video form' }).click();
+  await animate.click();
+  await expect(prompt).toHaveValue(/slow, steady camera push/);
+  expect(requests).toBe(0);
 });

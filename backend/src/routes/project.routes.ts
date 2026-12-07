@@ -8,6 +8,7 @@ import { rateLimit } from '../middleware/rate-limit.middleware';
 import { finalizeGenerationReservation, GenerationGateError, reserveGeneration } from '../services/free-tier-risk.service';
 import { getRemoteVideoDuration } from '../services/media-probe.service';
 import { STORYBOARD_IMAGE_WORKFLOWS } from '../services/storyboard-media.service';
+import { suggestShotMotion } from '../services/storyboard-motion.service';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -89,7 +90,7 @@ router.get('/:id', authMiddleware, requireScope('projects:read'), async (req: Au
           select: { scenes: {
             orderBy: { index: 'asc' },
             select: {
-              id: true, index: true, title: true, prompt: true, durationSeconds: true,
+              id: true, index: true, title: true, prompt: true, notes: true, durationSeconds: true,
               predictions: attemptByWorkflow(STORYBOARD_IMAGE_WORKFLOWS),
             },
           } },
@@ -108,7 +109,7 @@ router.get('/:id', authMiddleware, requireScope('projects:read'), async (req: Au
       const images = new Map(imageResults.map((scene) => [scene.id, scene.predictions[0]]));
       const videos = new Map(videoResults.map((scene) => [scene.id, scene.predictions[0]]));
       const latestVideoAttempts = new Map(videoAttempts.map((scene) => [scene.id, scene.predictions[0]]));
-      res.json({ scenes: project.scenes.map(({ predictions, ...scene }) => {
+      res.json({ scenes: project.scenes.map(({ predictions, notes, ...scene }) => {
         const image = images.get(scene.id);
         const imageUrl = image?.assets[0]?.thumbnailUrl || image?.assets[0]?.url || image?.outputUrl;
         const video = videos.get(scene.id);
@@ -117,6 +118,7 @@ router.get('/:id', authMiddleware, requireScope('projects:read'), async (req: Au
           ...scene,
           latestAttempt: predictions[0] ?? null,
           image: image && imageUrl ? { url: imageUrl, createdAt: image.createdAt, predictionId: image.id } : null,
+          suggestedMotion: suggestShotMotion({ ...scene, notes }),
           latestVideoAttempt: latestVideoAttempts.get(scene.id) ?? null,
           video: videoUrl ? { url: videoUrl } : null,
         };
