@@ -18,7 +18,7 @@ test("Studio shows the account balance and opens the project, asset library and 
   await expect(nav.getByRole("link", { name: "Account", exact: true })).toHaveAttribute("href", "/settings");
   await nav.getByRole("link", { name: "Projects", exact: true }).click();
   await expect(page).toHaveURL(/\/projects\?project_id=project-1$/);
-  await expect(page.getByRole("heading", { name: "Film" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Film", exact: true })).toBeVisible();
 
   await page.goBack();
   await nav.getByRole("link", { name: "Assets", exact: true }).click();
