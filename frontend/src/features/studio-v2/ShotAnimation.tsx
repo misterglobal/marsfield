@@ -15,7 +15,7 @@ export function isGenerating(status?: string) {
 }
 
 export function ShotAnimation({
-  title, projectId, sceneId, frameId, suggestedMotion, video, latestAttempt, onRefresh,
+  title, projectId, sceneId, frameId, suggestedMotion, video, latestAttempt, onRefresh, onGenerationSubmitted,
 }: {
   title: string;
   projectId: string;
@@ -25,6 +25,7 @@ export function ShotAnimation({
   video?: { url: string } | null;
   latestAttempt?: VideoAttempt | null;
   onRefresh: () => void;
+  onGenerationSubmitted: () => void;
 }) {
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ frameId: string; text: string } | null>(null);
@@ -58,6 +59,7 @@ export function ShotAnimation({
         prompt: motion.trim(),
         params: { duration: DURATION, resolution: "720p", aspect_ratio: "auto" },
       }) as { id: string; created_at?: string };
+      onGenerationSubmitted();
       setAccepted({ id: response.id, createdAt: response.created_at });
       setSelectedFrameId(null);
     } catch (error) {

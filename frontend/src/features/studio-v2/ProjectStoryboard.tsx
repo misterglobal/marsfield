@@ -40,10 +40,10 @@ function summarizeShot(shot: Shot, jobs: GenerationJob[], projectId: string): { 
 }
 
 function ShotCard({
-  shot, image, status, projectId, selected, onUseShot, onSave, onRefresh,
+  shot, image, status, projectId, selected, onUseShot, onSave, onRefresh, onGenerationSubmitted,
 }: {
   shot: Shot; image?: ShotImage; status: Status; projectId: string; selected: boolean;
-  onUseShot: (id: string, prompt: string) => void; onSave: (id: string, prompt: string) => void; onRefresh: () => void;
+  onUseShot: (id: string, prompt: string) => void; onSave: (id: string, prompt: string) => void; onRefresh: () => void; onGenerationSubmitted: () => void;
 }) {
   const title = shot.title || `Shot ${shot.index + 1}`;
   const [draft, setDraft] = useState<string | null>(null);
@@ -102,16 +102,17 @@ function ShotCard({
       )}
       {message && <p role={message.error ? "alert" : "status"}>{message.text}</p>}
       <ShotAnimation title={title} projectId={projectId} sceneId={shot.id} frameId={image?.predictionId}
-        suggestedMotion={shot.suggestedMotion} video={shot.video} latestAttempt={shot.latestVideoAttempt} onRefresh={onRefresh} />
+        suggestedMotion={shot.suggestedMotion} video={shot.video} latestAttempt={shot.latestVideoAttempt} onRefresh={onRefresh} onGenerationSubmitted={onGenerationSubmitted} />
     </li>
   );
 }
 
 export function ProjectStoryboard({
-  projectId, jobs, selectedSceneId, onUseShot,
+  projectId, jobs, selectedSceneId, onUseShot, onGenerationSubmitted,
 }: {
   projectId: string; jobs: GenerationJob[]; selectedSceneId: string | null;
   onUseShot: (id: string, prompt: string) => void;
+  onGenerationSubmitted: () => void;
 }) {
   const [result, setResult] = useState<Storyboard | null>(null);
   const [savedPrompts, setSavedPrompts] = useState<Record<string, string>>({});
@@ -173,7 +174,7 @@ export function ProjectStoryboard({
         : <ol className={styles.shotGrid}>
           {visible.map(({ shot, image, status }) => (
             <ShotCard key={shot.id} shot={shot} image={image} status={status} projectId={projectId}
-              selected={selectedSceneId === shot.id} onUseShot={onUseShot} onRefresh={refreshShots}
+              selected={selectedSceneId === shot.id} onUseShot={onUseShot} onRefresh={refreshShots} onGenerationSubmitted={onGenerationSubmitted}
               onSave={(id, prompt) => {
                 setSavedPrompts((prompts) => ({ ...prompts, [id]: prompt }));
                 if (selectedSceneId === id) onUseShot(id, prompt);
