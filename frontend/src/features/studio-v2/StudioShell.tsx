@@ -1,9 +1,11 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/app/layout";
 import { ProjectStoryboard } from "./ProjectStoryboard";
+import { StudioCredits } from "./StudioCredits";
 import { generateImage } from "./generation-service";
 import { EmptyState, IconButton, SegmentedControl, StudioRegion } from "./StudioPrimitives";
 import { StudioProvider, useStudio } from "./state";
@@ -12,6 +14,8 @@ import styles from "./studio-v2.module.css";
 
 function StudioNavigation() {
   const { state, dispatch } = useStudio();
+  const projectsHref = state.selectedProjectId ? `/projects?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/projects";
+  const closeNavigation = () => dispatch({ type: "set-navigation-open", open: false });
 
   return (
     <aside
@@ -27,12 +31,13 @@ function StudioNavigation() {
         </div>
       </div>
       <nav aria-label="Studio V2 sections">
-        <button type="button" className={styles.navActive}>Workspace</button>
-        <button type="button" disabled>Projects</button>
-        <button type="button" disabled>Assets</button>
+        <button type="button" className={styles.navActive} aria-current="page" onClick={closeNavigation}>Workspace</button>
+        <Link href={projectsHref}>Projects</Link>
+        <Link href="/library">Assets</Link>
+        <Link href="/settings">Account</Link>
       </nav>
       <div className={styles.projectList}>
-        <span className={styles.sectionLabel}>Projects</span>
+        <span className={styles.sectionLabel}>Switch project</span>
         {state.projectsLoading ? <p>Loading projects…</p> : state.projects.length === 0 ? <p>No projects yet</p> : (
           <div className={styles.selectionList}>
             {state.projects.map((project) => (
@@ -41,7 +46,10 @@ function StudioNavigation() {
                 key={project.id}
                 className={state.selectedProjectId === project.id ? styles.selectionActive : ""}
                 aria-pressed={state.selectedProjectId === project.id}
-                onClick={() => dispatch({ type: "select-project", projectId: project.id })}
+                onClick={() => {
+                  dispatch({ type: "select-project", projectId: project.id });
+                  closeNavigation();
+                }}
               >
                 {project.name}
               </button>
@@ -83,7 +91,7 @@ function StudioInspector() {
   );
 }
 
-function StudioComposer() {
+function StudioComposer({ onGenerationSubmitted }: { onGenerationSubmitted: () => void }) {
   const { state, dispatch } = useStudio();
   const abortController = useRef<AbortController | null>(null);
   const submitting = useRef(false);
@@ -111,6 +119,7 @@ function StudioComposer() {
         },
         {
           signal: abortController.current.signal,
+          onSubmitted: onGenerationSubmitted,
           onUpdate: (job) => {
             if (generationUserId && activeUserId.current === generationUserId) {
               dispatch({ type: "upsert-job", job });
@@ -159,7 +168,9 @@ function StudioComposer() {
   );
 }
 
-function StudioWorkspace({ openStoryboard, projectId }: { openStoryboard?: boolean; projectId?: string }) {
+function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerationSubmitted }: {
+  openStoryboard?: boolean; projectId?: string; creditRevision: number; onGenerationSubmitted: () => void;
+}) {
   const [showStoryboard, setShowStoryboard] = useState(Boolean(openStoryboard));
   const { state, selectedProject, dispatch } = useStudio();
   const activeJob = state.jobs[0];
@@ -183,6 +194,7 @@ function StudioWorkspace({ openStoryboard, projectId }: { openStoryboard?: boole
           {selectedProject && <button type="button" className={styles.storyboardToggle} aria-pressed={showStoryboard} onClick={() => setShowStoryboard(!showStoryboard)}>{showStoryboard ? "Show workspace" : "Show storyboard"}</button>}
         </div>
         <div className={styles.workspaceTools}>
+          {state.activeUserId && <StudioCredits revision={creditRevision} />}
           <SegmentedControl
             label="Workspace view"
             value={state.workspace.view}
@@ -205,7 +217,7 @@ function StudioWorkspace({ openStoryboard, projectId }: { openStoryboard?: boole
         ) : projectId && !selectedProject ? (
           state.projectsLoading && state.activeUserId ? <p role="status">Loading project…</p> : <EmptyState eyebrow="Storyboard" title="Project unavailable" description="Sign in with the account that owns this project, or choose another project." />
         ) : showStoryboard && selectedProject ? (
-          <ProjectStoryboard key={selectedProject.id} projectId={selectedProject.id} jobs={state.jobs} selectedSceneId={state.selectedSceneId} onUseShot={(sceneId, prompt) => {
+          <ProjectStoryboard key={selectedProject.id} projectId={selectedProject.id} jobs={state.jobs} selectedSceneId={state.selectedSceneId} onGenerationSubmitted={onGenerationSubmitted} onUseShot={(sceneId, prompt) => {
             dispatch({ type: "use-scene", sceneId, prompt });
             document.getElementById("studio-v2-prompt")?.focus();
           }} />
@@ -264,16 +276,18 @@ function StudioWorkspace({ openStoryboard, projectId }: { openStoryboard?: boole
           />
         )}
       </StudioRegion>
-      {(!projectId || selectedProject) && <StudioComposer />}
+      {(!projectId || selectedProject) && <StudioComposer onGenerationSubmitted={onGenerationSubmitted} />}
     </div>
   );
 }
 
 function StudioFrame(props: { openStoryboard?: boolean; projectId?: string }) {
+  const [creditRevision, setCreditRevision] = useState(0);
+  const refreshCredits = useCallback(() => setCreditRevision((revision) => revision + 1), []);
   return (
     <div className={styles.studioV2} data-testid="studio-v2-shell">
       <StudioNavigation />
-      <StudioWorkspace {...props} />
+      <StudioWorkspace {...props} creditRevision={creditRevision} onGenerationSubmitted={refreshCredits} />
       <StudioInspector />
     </div>
   );

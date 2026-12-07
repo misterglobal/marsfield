@@ -16,6 +16,7 @@ test('animates a saved starting frame, resumes after reload and keeps media thro
   await authenticate(page);
   await mockApi(page, {
     'GET /api/v1/projects': [{ id: 'film', name: 'City film' }],
+    'GET /api/v1/account/usage': (route) => route.fulfill({ json: { credits_remaining: 40 - 10 * requests } }),
     'GET /api/v1/projects/film': (route) => route.fulfill({ json: { scenes: [
       { id: 'shot-1', index: 0, title: 'Arrival', prompt: 'Wide view at dawn.',
         image: { url: poster, createdAt: first, predictionId: 'saved-frame' },
@@ -43,6 +44,7 @@ test('animates a saved starting frame, resumes after reload and keeps media thro
   const posterImage = shot.getByRole('img', { name: 'Generated image for Arrival' });
   const player = shot.locator('video[aria-label="Latest video for Arrival"]');
 
+  await expect(page.getByRole('link', { name: '40 credits left' })).toBeVisible();
   await expect(other.getByRole('button', { name: 'Animate image' })).toHaveCount(0);
   await shot.getByRole('button', { name: 'Animate image' }).click();
   const prompt = shot.getByRole('textbox', { name: 'Motion prompt for Arrival' });
@@ -59,6 +61,7 @@ test('animates a saved starting frame, resumes after reload and keeps media thro
   expect(requests).toBe(0);
   await shot.getByRole('button', { name: 'Generate video' }).click();
   await expect(shot.getByText('Video generating', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: '30 credits left' })).toBeVisible();
   await expect(shot.getByRole('button', { name: 'Animate image' })).toBeDisabled();
 
   await page.reload();

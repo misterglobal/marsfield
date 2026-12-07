@@ -8,6 +8,7 @@ test("generates an image through the provider-neutral Studio V2 layer", async ({
 
   await authenticate(page);
   await mockApi(page, {
+    "GET /api/v1/account/usage": (route) => route.fulfill({ json: { credits_remaining: 10 - submissions } }),
     "POST /api/v1/generate": async (route) => {
       submissions += 1;
       submittedPayload = route.request().postDataJSON();
@@ -34,6 +35,7 @@ test("generates an image through the provider-neutral Studio V2 layer", async ({
   });
 
   await page.goto("/studio-v2");
+  await expect(page.getByRole("link", { name: "10 credits left" })).toBeVisible();
   await page.getByLabel("What do you want to create?").fill("A violet observatory above the clouds");
   await page.getByRole("form", { name: "Universal composer" }).evaluate((form) => {
     form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
@@ -41,6 +43,7 @@ test("generates an image through the provider-neutral Studio V2 layer", async ({
   });
 
   await expect(page.getByRole("progressbar", { name: "Image generation progress" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "9 credits left" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Image ready" })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole("img", { name: "Generated result for A violet observatory above the clouds" })).toBeVisible();
   await expect(page.getByText("completed · 100% · 1 credits")).toBeVisible();

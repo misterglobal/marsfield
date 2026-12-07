@@ -233,7 +233,7 @@ export const api = {
   }),
 
   // Account
-  getUsage: () => request('/account/usage'),
+  getUsage: (signal?: AbortSignal) => request('/account/usage', { signal, cache: 'no-store' }),
   getPlans: () => request('/account/plans'),
   createCheckout: (payload: any) => request('/account/billing/checkout', {
     method: 'POST',

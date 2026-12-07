@@ -20,6 +20,7 @@ export interface ImageGenerationRequest {
 export interface GenerationOptions {
   signal?: AbortSignal;
   onUpdate?: (job: GenerationJob) => void;
+  onSubmitted?: () => void;
 }
 
 const IMAGE_ADAPTER: GenerationProviderMetadata = {
@@ -118,6 +119,7 @@ export async function generateImage(
       },
     }, { signal: options.signal }) as ExistingGenerationResponse;
 
+    options.onSubmitted?.();
     let response = submitted;
     let polls = 0;
     while (true) {
