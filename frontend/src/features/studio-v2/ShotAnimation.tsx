@@ -8,24 +8,28 @@ export type VideoAttempt = { id: string; status: string; createdAt: string };
 
 const MODEL = "xai/grok-imagine-video-1.5";
 const DURATION = 5;
+const FALLBACK_MOTION = "Use a slow, steady camera push and subtle natural movement. Keep the subjects, setting and lighting consistent with the starting frame. One continuous shot, no cuts.";
 
 export function isGenerating(status?: string) {
   return status === "queued" || status === "starting" || status === "processing" || status === "pending";
 }
 
 export function ShotAnimation({
-  title, projectId, sceneId, frameId, video, latestAttempt, onRefresh,
+  title, projectId, sceneId, frameId, suggestedMotion, video, latestAttempt, onRefresh,
 }: {
   title: string;
   projectId: string;
   sceneId: string;
   frameId?: string;
+  suggestedMotion?: string;
   video?: { url: string } | null;
   latestAttempt?: VideoAttempt | null;
   onRefresh: () => void;
 }) {
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
-  const [motion, setMotion] = useState("");
+  const [draft, setDraft] = useState<{ frameId: string; text: string } | null>(null);
+  const suggestion = suggestedMotion?.trim().slice(0, 2000) || FALLBACK_MOTION;
+  const motion = draft?.text ?? "";
   const [submitting, setSubmitting] = useState(false);
   const [accepted, setAccepted] = useState<{ id: string; createdAt?: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -76,16 +80,22 @@ export function ShotAnimation({
           <label htmlFor={`shot-motion-${sceneId}`}>Motion prompt for {title}</label>
           <textarea id={`shot-motion-${sceneId}`} value={motion} maxLength={2000} rows={3}
             placeholder="Describe how the subject or camera should move."
-            disabled={busy} onChange={(event) => setMotion(event.target.value)} />
-          <p>Uses this shot’s image as the first frame. {DURATION}s · 720p · estimated 10 credits.</p>
+            disabled={busy || frameChanged} onChange={(event) => setDraft({ frameId: selectedFrameId, text: event.target.value })} />
+          <p>Edit the suggested motion to make it yours. Uses this shot’s image as the first frame. {DURATION}s · 720p · estimated 10 credits.</p>
           {frameChanged && <p role="alert">The starting image changed. Close this form and reopen it to use the new image.</p>}
           <div className={styles.shotActions}>
             <button type="submit" disabled={busy || frameChanged || !motion.trim()}>Generate video</button>
+            {motion !== suggestion && <button type="button" disabled={busy || frameChanged}
+              onClick={() => setDraft({ frameId: selectedFrameId, text: suggestion })}>Reset to suggestion</button>}
             <button type="button" disabled={submitting} onClick={() => { setSelectedFrameId(null); setMessage(null); }}>Close video form</button>
           </div>
         </form>
       ) : frameId && (
-        <button type="button" disabled={busy} onClick={() => { setSelectedFrameId(frameId); setMessage(null); }}>Animate image</button>
+        <button type="button" disabled={busy} onClick={() => {
+          setDraft((previous) => previous?.frameId === frameId ? previous : { frameId, text: suggestion });
+          setSelectedFrameId(frameId);
+          setMessage(null);
+        }}>Animate image</button>
       )}
       {message && <p role="alert">{message}</p>}
     </div>

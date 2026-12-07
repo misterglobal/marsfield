@@ -16,6 +16,7 @@ type Shot = {
   durationSeconds: number | null;
   latestAttempt?: { status: string; createdAt: string } | null;
   image?: ShotImage | null;
+  suggestedMotion?: string;
   latestVideoAttempt?: VideoAttempt | null;
   video?: { url: string } | null;
 };
@@ -101,7 +102,7 @@ function ShotCard({
       )}
       {message && <p role={message.error ? "alert" : "status"}>{message.text}</p>}
       <ShotAnimation title={title} projectId={projectId} sceneId={shot.id} frameId={image?.predictionId}
-        video={shot.video} latestAttempt={shot.latestVideoAttempt} onRefresh={onRefresh} />
+        suggestedMotion={shot.suggestedMotion} video={shot.video} latestAttempt={shot.latestVideoAttempt} onRefresh={onRefresh} />
     </li>
   );
 }
