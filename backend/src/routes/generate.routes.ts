@@ -4,6 +4,7 @@ import { authMiddleware, AuthenticatedRequest, requireScope } from '../middlewar
 import { PredictionInput, ReplicateService } from '../services/replicate.service';
 import { queueService } from '../services/queue.service';
 import { quoteGeneration } from '../services/billing.service';
+import { EDIT_MODEL, EDIT_PROVIDER_SECONDS, MOTION_MODEL, motionPredictionInput, transformBillingDuration, transformMode, validateMotionImage, validateTransformVideo } from '../services/video-transform.service';
 import { resolveStoryboardFrame } from '../services/storyboard-media.service';
 import { randomUUID } from 'crypto';
 import { createAssetForPrediction, createSupplementaryAssetForPrediction } from '../services/asset.service';
@@ -111,6 +112,20 @@ async function resolveOwnedStorageObject(
   return url;
 }
 
+async function findTransformObject(userId: string, id: unknown) {
+  if (typeof id !== 'string' || !id) return null;
+  return prisma.storageObject.findFirst({
+    where: { id, userId },
+    select: { url: true, mimeType: true, byteSize: true },
+  });
+}
+
+async function inspectTransformVideo(userId: string, id: unknown, motion: boolean) {
+  const video = validateTransformVideo(await findTransformObject(userId, id), motion);
+  const duration = await getRemoteVideoDuration(video);
+  return { video, duration, billingDuration: transformBillingDuration(duration, motion) };
+}
+
 // POST /api/v1/generate/quote - exact enhancement quote after media inspection
 router.post('/generate/quote', authMiddleware, requireScope('generation:write'), rateLimit('quote'), async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -118,7 +133,12 @@ router.post('/generate/quote', authMiddleware, requireScope('generation:write'),
     const { workflow, model, params = {} } = req.body;
     const billingParams: Record<string, unknown> = { ...params };
 
-    if (workflow === 'video-enhance' && VIDEO_ENHANCEMENT_MODELS.has(model)) {
+    if ((workflow === 'motion-transfer' && model === MOTION_MODEL) || (workflow === 'video-edit' && model === EDIT_MODEL)) {
+      const media = await inspectTransformVideo(req.user.id, params.reference_video_id, workflow === 'motion-transfer');
+      const quote = quoteGeneration({ workflow, model, params: { duration: media.billingDuration, mode: transformMode(params.mode) } });
+      res.json({ credits: quote.totalCredits, base_credits: quote.baseCredits, inspected: { duration: media.duration } });
+      return;
+    } else if (workflow === 'video-enhance' && VIDEO_ENHANCEMENT_MODELS.has(model)) {
       const object = await prisma.storageObject.findFirst({
         where: { id: String(req.body.video_storage_object_id || ''), userId: req.user.id },
         select: { url: true, mimeType: true },
@@ -157,7 +177,7 @@ router.post('/generate/quote', authMiddleware, requireScope('generation:write'),
       billingParams.formats = params.formats ? assertSocialResizeFormats(params.formats) : [assertSocialResizeFormat(params.format)];
       billingParams.mode = assertSocialResizeMode(params.mode);
     } else {
-      throw new Error('Exact quotes are available for enhancement, caption, and social resize workflows');
+      throw new Error('Exact quotes are available for transform, enhancement, caption, and social resize workflows');
     }
 
     const quote = quoteGeneration({ workflow, model, params: billingParams });
@@ -195,7 +215,7 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
     }
 
     // Validate workflow
-    const validWorkflows = ['text-to-video', 'image-to-video', 'lip-sync', 'text-to-image', 'multi-image-video', 'multimodal-video', 'influencer-video', 'character-replace', 'video-edit', 'video-enhance', 'image-upscale', 'video-caption', 'social-resize'];
+    const validWorkflows = ['text-to-video', 'image-to-video', 'lip-sync', 'text-to-image', 'multi-image-video', 'multimodal-video', 'influencer-video', 'character-replace', 'video-edit', 'motion-transfer', 'video-enhance', 'image-upscale', 'video-caption', 'social-resize'];
     if (!validWorkflows.includes(workflow)) {
        res.status(400).json({ error: 'Invalid workflow type' });
        return;
@@ -300,6 +320,15 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
           reference_images: referenceImages,
           multi_prompt: multiPrompt,
         };
+      } else if (workflow === 'motion-transfer') {
+        const mode = transformMode(params?.mode);
+        const image = validateMotionImage(await findTransformObject(user.id, params?.reference_image_id));
+        const media = await inspectTransformVideo(user.id, params?.reference_video_id, true);
+        if (prompt !== undefined && typeof prompt !== 'string') throw new Error('Motion direction must be text');
+        billingParams.duration = media.billingDuration;
+        billingParams.mode = mode;
+        billingParams.variations = 1;
+        predictionInput = motionPredictionInput(media.video, image, mode, (prompt ?? '').trim(), params?.keep_original_sound === true);
       } else if (workflow === 'character-replace' || workflow === 'video-edit') {
         if (model !== 'kwaivgi/kling-v3-omni-video') {
           throw new Error('Video editing requires Kling V3 Omni Video');
@@ -339,7 +368,7 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
         if (!['standard', 'pro'].includes(mode)) throw new Error('Kling mode must be standard or pro');
         // Kling renders a 15-second output for this workflow, so bill the same
         // duration sent to the provider rather than the shorter source clip.
-        billingParams.duration = 15;
+        billingParams.duration = EDIT_PROVIDER_SECONDS;
         billingParams.mode = mode;
 
         predictionInput = {
@@ -348,7 +377,7 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
           reference_video: referenceVideo,
           video_reference_type: 'base' as const,
           mode,
-          duration: 15,
+          duration: EDIT_PROVIDER_SECONDS,
           aspect_ratio: params?.aspect_ratio || '16:9',
           generate_audio: false,
           keep_original_sound: params?.keep_original_sound !== false,
@@ -620,6 +649,12 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
       res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid billing parameters' });
       return;
     }
+    if ((workflow === 'motion-transfer' || workflow === 'video-edit') && req.body.max_credits !== undefined
+      && (!Number.isSafeInteger(req.body.max_credits) || billingQuote.totalCredits > req.body.max_credits)) {
+      res.status(409).json({ error: 'This generation exceeds the confirmed credit quote. Check the credit cost again.' });
+      return;
+    }
+
     if (projectId) {
       const project = await prisma.project.findFirst({
         where: { id: projectId, userId: user.id },
@@ -778,6 +813,7 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
             : {
                 ...(params || {}),
                 ...(typeof storyboardFrameId === 'string' ? { storyboard_image_prediction_id: storyboardFrameId } : {}),
+                ...(workflow === 'motion-transfer' ? { duration: billingParams.duration, mode: billingParams.mode, variations: 1 } : {}),
                 seed: Number.isInteger((params as Record<string, unknown> | undefined)?.seed)
                   ? ((params as Record<string, number>).seed + variationIndex)
                   : (params as Record<string, unknown> | undefined)?.seed,

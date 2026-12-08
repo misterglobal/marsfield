@@ -12,6 +12,7 @@ import { storageService } from './storage.service';
 import { thumbnailQueueService } from './thumbnail-queue.service';
 import { assertSocialResizeFormat, assertSocialResizeMode, renderSocialResize } from './social-resize.service';
 import { normalizeTimelineClip, renderTimelineExport } from './timeline-export.service';
+import { EDIT_MODEL, MOTION_MODEL } from './video-transform.service';
 import { extractThumbnailStill, renderTitleOverlayVideo } from './video-packaging.service';
 
 const prisma = new PrismaClient();
@@ -303,7 +304,12 @@ export class QueueService {
   }
 
   private async pollUntilComplete(data: GenerationJobData): Promise<void> {
-    for (let attempt = 1; attempt <= this.maxPollAttempts; attempt++) {
+    const transformJob = data.model === MOTION_MODEL || data.model === EDIT_MODEL;
+    // Longer video jobs may still be processing after the default ten-minute window.
+    const attempts = transformJob
+      ? Math.max(this.maxPollAttempts, Math.ceil(25 * 60_000 / Math.max(1, this.pollIntervalMs)))
+      : this.maxPollAttempts;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
       const existingPrediction = await prisma.prediction.findUnique({
         where: { id: data.predictionId },
         select: { status: true },
@@ -320,7 +326,7 @@ export class QueueService {
         return;
       }
 
-      if (attempt < this.maxPollAttempts) {
+      if (attempt < attempts) {
         await this.delay(this.pollIntervalMs);
       }
     }

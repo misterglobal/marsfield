@@ -1,5 +1,5 @@
-export type BackendWorkflow = 'text-to-video' | 'image-to-video' | 'lip-sync' | 'text-to-image' | 'multimodal-video' | 'influencer-video' | 'video-edit' | 'video-enhance' | 'image-upscale' | 'video-caption' | 'social-resize';
-export type BackendModelFamily = 'general' | 'seedance' | 'nano-banana' | 'recraft' | 'grok-video' | 'kling-edit' | 'video-enhance' | 'image-upscale' | 'caption' | 'local-processing';
+export type BackendWorkflow = 'text-to-video' | 'image-to-video' | 'lip-sync' | 'text-to-image' | 'multimodal-video' | 'influencer-video' | 'video-edit' | 'motion-transfer' | 'video-enhance' | 'image-upscale' | 'video-caption' | 'social-resize';
+export type BackendModelFamily = 'general' | 'seedance' | 'nano-banana' | 'recraft' | 'grok-video' | 'kling-edit' | 'motion-control' | 'video-enhance' | 'image-upscale' | 'caption' | 'local-processing';
 
 export interface BackendModelDefinition {
   id: string;
@@ -26,6 +26,7 @@ export const MODEL_REGISTRY: readonly BackendModelDefinition[] = [
   { id: 'bytedance/seedance-2.0', workflow: 'multimodal-video', family: 'seedance', output: 'video' },
   { id: 'bytedance/seedance-2.0-fast', workflow: 'multimodal-video', family: 'seedance', output: 'video' },
   { id: 'bytedance/seedance-2.0-mini', workflow: 'multimodal-video', family: 'seedance', output: 'video' },
+  { id: 'kwaivgi/kling-v3-motion-control', workflow: 'motion-transfer', family: 'motion-control', output: 'video' },
   { id: 'kwaivgi/kling-v3-omni-video', workflow: 'video-edit', family: 'kling-edit', output: 'video' },
   { id: 'topazlabs/video-upscale', workflow: 'video-enhance', family: 'video-enhance', output: 'video' },
   { id: 'philz1337x/crystal-video-upscaler', workflow: 'video-enhance', family: 'video-enhance', output: 'video' },

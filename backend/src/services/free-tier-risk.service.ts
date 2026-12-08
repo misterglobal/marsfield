@@ -212,7 +212,7 @@ export function assertGenerationPolicy(input: Omit<GenerationGateInput, 'req' | 
   if (!input.user.emailVerifiedAt) {
     throw new GenerationGateError('Verify your email before using free generation credits.', 403, 'email_verification_required');
   }
-  const blockedWorkflows = csvEnv('FREE_TRIAL_DISABLED_WORKFLOWS', ['influencer-video', 'character-replace', 'video-edit', 'video-enhance']);
+  const blockedWorkflows = csvEnv('FREE_TRIAL_DISABLED_WORKFLOWS', ['influencer-video', 'character-replace', 'video-edit', 'motion-transfer', 'video-enhance']);
   const blockedModels = csvEnv('FREE_TRIAL_DISABLED_MODELS', []);
   if (blockedWorkflows.has(input.workflow) || blockedModels.has(input.model)) {
     throw new GenerationGateError('This feature is available on paid plans.', 403, 'paid_feature_required');
