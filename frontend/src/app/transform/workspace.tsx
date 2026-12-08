@@ -38,7 +38,7 @@ function isActive(job: Job | null) {
   return Boolean(job && !["succeeded", "failed", "canceled", "cancelled"].includes(job.status));
 }
 
-export function TransformWorkspace({ initialProject, initialAsset }: { initialProject: string; initialAsset: string }) {
+export function TransformWorkspace({ initialProject, initialAsset, initialTarget }: { initialProject: string; initialAsset: string; initialTarget: string }) {
   const { user } = useAuth();
   return (
     <div className={styles.workspace}>
@@ -47,20 +47,21 @@ export function TransformWorkspace({ initialProject, initialAsset }: { initialPr
         <p className={styles.eyebrow}>Marsfield / Video tools</p>
         <h1>Video Transform</h1>
         <p>Carry the motion into a new scene, or edit one part of the original shot.</p>
+        {initialTarget && <Link className={styles.back} href={initialProject ? `/characters?project_id=${encodeURIComponent(initialProject)}` : "/characters"}>← Characters &amp; Looks</Link>}
       </header>
-      {user ? <TransformForm key={user.id} userId={user.id} initialProject={initialProject} initialAsset={initialAsset} />
+      {user ? <TransformForm key={user.id} userId={user.id} initialProject={initialProject} initialAsset={initialAsset} initialTarget={initialTarget} />
         : <p className={styles.panel}>Sign in to select clips from your library or upload your own.</p>}
     </div>
   );
 }
 
-function TransformForm({ userId, initialProject, initialAsset }: { userId: string; initialProject: string; initialAsset: string }) {
+function TransformForm({ userId, initialProject, initialAsset, initialTarget }: { userId: string; initialProject: string; initialAsset: string; initialTarget: string }) {
   const jobKey = `marsfield-video-transform:${userId}`;
   const [mode, setMode] = useState<Mode>("motion");
   const [quality, setQuality] = useState<"standard" | "pro">("standard");
   const [target, setTarget] = useState<typeof EDIT_TARGETS[number]>("Object");
   const [sourceId, setSourceId] = useState(initialAsset);
-  const [referenceId, setReferenceId] = useState("");
+  const [referenceId, setReferenceId] = useState(initialTarget);
   const [projectId, setProjectId] = useState(initialProject);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);

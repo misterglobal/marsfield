@@ -1,13 +1,14 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { isGenerating, ShotAnimation, type VideoAttempt } from "./ShotAnimation";
 import type { GenerationJob } from "./types";
 import styles from "./studio-v2.module.css";
 
-type ShotImage = { url: string; createdAt: string; predictionId?: string };
+type ShotImage = { url: string; createdAt: string; predictionId?: string; cast?: { name: string; look: string; version: number } };
 type Shot = {
   id: string;
   index: number;
@@ -82,6 +83,7 @@ function ShotCard({
       <h3>{title}</h3>
       {image ? <Image src={image.url} alt={`Generated image for ${title}`} width={480} height={270} unoptimized className={styles.shotImage} />
         : <p className={styles.shotPrompt}>{shot.prompt || "No image prompt yet."}</p>}
+      {image?.cast && <p className={styles.shotSelection}>{image.cast.name} · {image.cast.look} · Portrait v{image.cast.version}</p>}
       {draft !== null ? (
         <form onSubmit={(event) => { event.preventDefault(); void save(); }} className={styles.shotEdit}>
           <label htmlFor={`shot-prompt-${shot.id}`}>Prompt for {title}</label>
@@ -94,6 +96,7 @@ function ShotCard({
       ) : (
         <div className={styles.shotActions}>
           <button type="button" onClick={() => { setDraft(shot.prompt ?? ""); setMessage(null); }}>Edit prompt</button>
+          <Link href={`/characters?project_id=${encodeURIComponent(projectId)}&shot=${encodeURIComponent(shot.id)}`}>Cast character</Link>
           {shot.prompt?.trim() && (
             <button type="button" onClick={() => onUseShot(shot.id, shot.prompt ?? "")}>{selected ? "Reload shot prompt" : "Use shot prompt"}</button>
           )}
