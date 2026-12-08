@@ -193,6 +193,12 @@ export const api = {
     body: JSON.stringify(payload),
   }),
 
+  getStudioCharacters: (signal?: AbortSignal) => request('/characters', { signal }),
+  saveStudioLook: (characterId: string, lookId: string, payload: { name: string; wardrobe: string }) =>
+    request(`/characters/${encodeURIComponent(characterId)}/looks${lookId ? `/${encodeURIComponent(lookId)}` : ''}`, {
+      method: lookId ? 'PATCH' : 'POST', body: JSON.stringify(payload),
+    }),
+
   // Guided AI influencer workflow
   getInfluencers: () => request('/influencer/influencers'),
   createInfluencer: (payload: any) => request('/influencer/influencers', { method: 'POST', body: JSON.stringify(payload) }),

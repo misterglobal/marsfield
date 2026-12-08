@@ -5,6 +5,7 @@ import { PredictionInput, ReplicateService } from '../services/replicate.service
 import { queueService } from '../services/queue.service';
 import { quoteGeneration } from '../services/billing.service';
 import { EDIT_MODEL, EDIT_PROVIDER_SECONDS, MOTION_MODEL, motionPredictionInput, transformBillingDuration, transformMode, validateMotionImage, validateTransformVideo } from '../services/video-transform.service';
+import { CHARACTER_FRAME_MODEL, characterFramePrompt, characterSheetPrompt, resolveCharacterFrame } from '../services/character-look.service';
 import { resolveStoryboardFrame } from '../services/storyboard-media.service';
 import { randomUUID } from 'crypto';
 import { createAssetForPrediction, createSupplementaryAssetForPrediction } from '../services/asset.service';
@@ -138,6 +139,8 @@ router.post('/generate/quote', authMiddleware, requireScope('generation:write'),
       const quote = quoteGeneration({ workflow, model, params: { duration: media.billingDuration, mode: transformMode(params.mode) } });
       res.json({ credits: quote.totalCredits, base_credits: quote.baseCredits, inspected: { duration: media.duration } });
       return;
+    } else if (workflow === 'text-to-image' && model === CHARACTER_FRAME_MODEL) {
+      // Quote the exact image settings the submitted request will use.
     } else if (workflow === 'video-enhance' && VIDEO_ENHANCEMENT_MODELS.has(model)) {
       const object = await prisma.storageObject.findFirst({
         where: { id: String(req.body.video_storage_object_id || ''), userId: req.user.id },
@@ -251,8 +254,14 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
       return;
     }
 
+    let characterContext: (Awaited<ReturnType<typeof resolveCharacterFrame>>['snapshot'] & { output: 'frame' | 'sheet' }) | undefined;
+    const isCharacterOutput = req.body.character_look_id !== undefined;
+    if (isCharacterOutput && (workflow !== 'text-to-image' || model !== CHARACTER_FRAME_MODEL)) {
+      return void res.status(400).json({ error: 'Character output requires Nano Banana 2 image generation.' });
+    }
     let predictionInput: PredictionInput;
     const billingParams: Record<string, unknown> = { ...(params || {}) };
+    const { character_context: _untrustedContext, ...persistedParams } = params || {};
     try {
       if (isSeedance) {
         const duration = params?.duration ?? 5;
@@ -551,7 +560,7 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
         };
       } else if (workflow === 'text-to-image') {
         if (!IMAGE_MODELS.has(model)) throw new Error('Unsupported image generation model');
-        if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('Image generation requires a prompt');
+        if (typeof prompt !== 'string' || (!isCharacterOutput && !prompt.trim())) throw new Error('Image generation requires a prompt');
 
         if (NANO_BANANA_MODELS.has(model)) {
           const validResolutions = ['1K', '2K', '4K'];
@@ -565,20 +574,37 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
           if (!validAspectRatios.includes(imageAspectRatio)) throw new Error('Invalid Nano Banana aspect ratio');
           if (!validFormats.includes(outputFormat)) throw new Error('Invalid Nano Banana output format');
 
-          const imageInput = params?.reference_image_ids
-            ? await resolveOwnedStorageObjects(user.id, params.reference_image_ids, 14, 'image/', 'Nano Banana reference images')
-            : undefined;
+          if (isCharacterOutput) {
+            const output = req.body.character_output;
+            if (output !== 'frame' && output !== 'sheet') throw new Error('Choose a reference frame or character sheet.');
+            if (output === 'sheet' && (storyboardSceneId || imageAspectRatio !== '16:9')) {
+              throw new Error('A character sheet is a 16:9 reference board, not a storyboard shot.');
+            }
+            const character = await resolveCharacterFrame(prisma, user.id, req.body.character_look_id, req.body.character_version_id);
+            characterContext = { ...character.snapshot, output };
+            billingParams.variations = 1;
+            predictionInput = {
+              prompt: output === 'sheet' ? characterSheetPrompt(character.snapshot.wardrobe)
+                : characterFramePrompt(character.snapshot.wardrobe, prompt.slice(0, 1500)),
+              resolution: imageResolution, aspect_ratio: imageAspectRatio, output_format: outputFormat,
+              image_input: [character.portrait.url],
+            };
+          } else {
+            const imageInput = params?.reference_image_ids
+              ? await resolveOwnedStorageObjects(user.id, params.reference_image_ids, 14, 'image/', 'Nano Banana reference images')
+              : undefined;
 
-          predictionInput = {
-            prompt: prompt.trim(),
-            resolution: imageResolution,
-            aspect_ratio: imageAspectRatio,
-            output_format: outputFormat,
-            image_input: imageInput || [],
-            ...(model === 'google/nano-banana-pro'
-              ? { safety_filter_level: 'block_only_high', allow_fallback_model: true }
-              : {}),
-          };
+            predictionInput = {
+              prompt: prompt.trim(),
+              resolution: imageResolution,
+              aspect_ratio: imageAspectRatio,
+              output_format: outputFormat,
+              image_input: imageInput || [],
+              ...(model === 'google/nano-banana-pro'
+                ? { safety_filter_level: 'block_only_high', allow_fallback_model: true }
+                : {}),
+            };
+          }
         } else if (model === 'recraft-ai/recraft-v3') {
           const validAspectRatios = ['1:1', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16', '1:2', '2:1', '7:5', '5:7', '4:5', '5:4', '3:5', '5:3'];
           const validStyles = ['any', 'realistic_image', 'digital_illustration', 'vector_illustration'];
@@ -649,7 +675,7 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
       res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid billing parameters' });
       return;
     }
-    if ((workflow === 'motion-transfer' || workflow === 'video-edit') && req.body.max_credits !== undefined
+    if ((isCharacterOutput || ((workflow === 'motion-transfer' || workflow === 'video-edit') && req.body.max_credits !== undefined))
       && (!Number.isSafeInteger(req.body.max_credits) || billingQuote.totalCredits > req.body.max_credits)) {
       res.status(409).json({ error: 'This generation exceeds the confirmed credit quote. Check the credit cost again.' });
       return;
@@ -672,11 +698,11 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
         return;
       }
       if (typeof predictionInput.prompt === 'string' && project.kitAssignments.length) {
-        const rules = project.kitAssignments.map(({ brandKit: kit }) => {
+        const rules = project.kitAssignments.filter(({ brandKit }) => !characterContext || brandKit.kind !== 'character').map(({ brandKit: kit }) => {
           const details = [kit.description, kit.promptRules, kit.voice ? `Voice/tone: ${kit.voice}` : '', Array.isArray(kit.colors) ? `Colors: ${kit.colors.join(', ')}` : '', Array.isArray(kit.fonts) ? `Fonts: ${kit.fonts.join(', ')}` : ''].filter(Boolean).join(' ');
           return `${kit.kind === 'character' ? 'Character' : 'Brand'} ${kit.name}: ${details}`;
         }).join('\n');
-        predictionInput.prompt = `${predictionInput.prompt}\n\nProject kit rules (server enforced):\n${rules}`.slice(0, 8000);
+        if (rules && characterContext?.output !== 'sheet') predictionInput.prompt = `${predictionInput.prompt}\n\nProject kit rules (server enforced):\n${rules}`.slice(0, 8000);
       }
     }
 
@@ -811,7 +837,13 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
                 has_last_frame: Boolean(params?.last_frame_image_id || params?.last_frame_image),
               }
             : {
-                ...(params || {}),
+                ...(characterContext ? {
+                  aspect_ratio: predictionInput.aspect_ratio,
+                  output_format: predictionInput.output_format,
+                  resolution: predictionInput.resolution,
+                  variations: 1,
+                  character_context: characterContext,
+                } : persistedParams),
                 ...(typeof storyboardFrameId === 'string' ? { storyboard_image_prediction_id: storyboardFrameId } : {}),
                 ...(workflow === 'motion-transfer' ? { duration: billingParams.duration, mode: billingParams.mode, variations: 1 } : {}),
                 seed: Number.isInteger((params as Record<string, unknown> | undefined)?.seed)
@@ -930,7 +962,7 @@ router.get('/predictions/:id', authMiddleware, requireScope('predictions:read'),
         assets: {
           orderBy: { createdAt: 'desc' },
           take: 1,
-          select: { id: true, type: true },
+          select: { id: true, type: true, url: true, storageObjectId: true },
         },
       },
     });
@@ -946,6 +978,8 @@ router.get('/predictions/:id', authMiddleware, requireScope('predictions:read'),
       output_url: prediction.outputUrl,
       asset_id: prediction.assets[0]?.id,
       asset_type: prediction.assets[0]?.type,
+      asset_url: prediction.assets[0]?.url,
+      asset_stored: Boolean(prediction.assets[0]?.storageObjectId),
       error: prediction.errorMessage,
       completed_at: prediction.completedAt,
     });

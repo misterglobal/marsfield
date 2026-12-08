@@ -72,6 +72,7 @@ router.get('/:id', authMiddleware, requireScope('projects:read'), async (req: Au
             select: {
               id: true,
               outputUrl: true,
+              inputParams: true,
               createdAt: true,
               assets: {
                 where: { type, userId: user.id },
@@ -112,12 +113,17 @@ router.get('/:id', authMiddleware, requireScope('projects:read'), async (req: Au
       res.json({ scenes: project.scenes.map(({ predictions, notes, ...scene }) => {
         const image = images.get(scene.id);
         const imageUrl = image?.assets[0]?.thumbnailUrl || image?.assets[0]?.url || image?.outputUrl;
+        const input = image?.inputParams as { character_context?: { characterName?: unknown; lookName?: unknown; characterVersion?: unknown; output?: unknown } } | null;
+        const context = input?.character_context;
+        const cast = context?.output === 'frame' && typeof context.characterName === 'string'
+          && typeof context.lookName === 'string' && typeof context.characterVersion === 'number'
+          ? { name: context.characterName, look: context.lookName, version: context.characterVersion } : undefined;
         const video = videos.get(scene.id);
         const videoUrl = video?.assets[0]?.url || video?.outputUrl;
         return {
           ...scene,
           latestAttempt: predictions[0] ?? null,
-          image: image && imageUrl ? { url: imageUrl, createdAt: image.createdAt, predictionId: image.id } : null,
+          image: image && imageUrl ? { url: imageUrl, createdAt: image.createdAt, predictionId: image.id, cast } : null,
           suggestedMotion: suggestShotMotion({ ...scene, notes }),
           latestVideoAttempt: latestVideoAttempts.get(scene.id) ?? null,
           video: videoUrl ? { url: videoUrl } : null,

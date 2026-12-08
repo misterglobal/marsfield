@@ -129,6 +129,7 @@ model Influencer {
   primaryPredictionId  String?                  @map("primary_prediction_id")
   primaryAssetId       String?                  @map("primary_asset_id")
   currentVersion       Int                      @default(0) @map("current_version")
+  looks                CharacterLook[]
   versions             InfluencerVersion[]
   projects             InfluencerVideoProject[]
   createdAt            DateTime                 @default(now()) @map("created_at")
@@ -136,6 +137,19 @@ model Influencer {
 
   @@index([userId, createdAt])
   @@map("influencers")
+}
+
+model CharacterLook {
+  id           String     @id @default(uuid())
+  influencerId String     @map("influencer_id")
+  influencer   Influencer @relation(fields: [influencerId], references: [id], onDelete: Cascade)
+  name         String
+  wardrobe     String
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  @@index([influencerId, createdAt])
+  @@map("character_looks")
 }
 
 model InfluencerVersion {

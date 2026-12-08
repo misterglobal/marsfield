@@ -34,6 +34,7 @@ function StudioNavigation() {
         <button type="button" className={styles.navActive} aria-current="page" onClick={closeNavigation}>Workspace</button>
         <Link href={projectsHref}>Projects</Link>
         <Link href="/library">Assets</Link>
+        <Link href={state.selectedProjectId ? `/characters?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/characters"}>Characters &amp; Looks</Link>
         <Link href={state.selectedProjectId ? `/transform?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/transform"}>Video Transform</Link>
         <Link href="/settings">Account</Link>
       </nav>
