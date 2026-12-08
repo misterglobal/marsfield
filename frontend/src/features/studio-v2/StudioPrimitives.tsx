@@ -1,13 +1,14 @@
-import type { ButtonHTMLAttributes, PropsWithChildren, ReactNode } from "react";
+import type { ButtonHTMLAttributes, PropsWithChildren, ReactNode, Ref } from "react";
 import styles from "./studio-v2.module.css";
 
 interface RegionProps extends PropsWithChildren {
   className?: string;
   label: string;
+  regionRef?: Ref<HTMLElement>;
 }
 
-export function StudioRegion({ children, className = "", label }: RegionProps) {
-  return <section aria-label={label} className={`${styles.region} ${className}`}>{children}</section>;
+export function StudioRegion({ children, className = "", label, regionRef }: RegionProps) {
+  return <section ref={regionRef} aria-label={label} className={`${styles.region} ${className}`}>{children}</section>;
 }
 
 interface EmptyStateProps {
@@ -28,7 +29,7 @@ export function EmptyState({ eyebrow, title, description, action }: EmptyStatePr
   );
 }
 
-export function IconButton({ className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+export function IconButton({ className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement> }) {
   return <button type="button" className={`${styles.iconButton} ${className}`} {...props} />;
 }
 

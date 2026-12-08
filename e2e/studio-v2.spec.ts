@@ -12,7 +12,14 @@ test.describe("Studio V2 foundation", () => {
     await expect(page.getByRole("navigation", { name: "Primary navigation" })).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Studio V2 sections" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Studio V2 workspace" })).toBeVisible();
-    await expect(page.getByRole("complementary", { name: "Contextual inspector" })).toBeVisible();
+    const inspector = page.getByRole("complementary", { name: "Contextual inspector" });
+    await expect(inspector).toBeHidden();
+    const inspectorButton = page.getByRole("button", { name: "Open contextual inspector" });
+    await inspectorButton.click();
+    await expect(inspector).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(inspector).toBeHidden();
+    await expect(inspectorButton).toBeFocused();
     await expect(page.getByRole("form", { name: "Universal composer" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Start with the creative outcome" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Create" })).toBeDisabled();
