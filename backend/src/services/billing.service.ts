@@ -90,6 +90,13 @@ function getBaseCredits(input: GenerationBillingInput): number {
     throw new Error('Duration must be a positive number or -1 for automatic duration');
   }
 
+  if (input.model === 'kwaivgi/kling-v3-motion-control') {
+    // Replicate bills motion control by output second; use the inspected source
+    // duration rounded up and the same USD-to-credit basis as other tools.
+    const usdPerSecond = input.params?.mode === 'standard' ? 0.07 : 0.12;
+    return Math.ceil(Math.ceil(effectiveDuration) * usdPerSecond * 31.25);
+  }
+
   if (input.model === 'kwaivgi/kling-v3-omni-video') {
     const creditsPerSecond = input.params?.mode === 'standard' ? 5 : 7;
     return Math.ceil(effectiveDuration) * creditsPerSecond;

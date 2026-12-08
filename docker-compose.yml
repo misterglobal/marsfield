@@ -64,7 +64,7 @@ services:
       FREE_TRIAL_MAX_CREDITS_PER_JOB: ${FREE_TRIAL_MAX_CREDITS_PER_JOB:-5}
       FREE_TRIAL_MAX_VARIATIONS: ${FREE_TRIAL_MAX_VARIATIONS:-1}
       FREE_TRIAL_MAX_DURATION_SECONDS: ${FREE_TRIAL_MAX_DURATION_SECONDS:-10}
-      FREE_TRIAL_DISABLED_WORKFLOWS: ${FREE_TRIAL_DISABLED_WORKFLOWS:-influencer-video,character-replace,video-edit,video-enhance}
+      FREE_TRIAL_DISABLED_WORKFLOWS: ${FREE_TRIAL_DISABLED_WORKFLOWS:-influencer-video,character-replace,video-edit,motion-transfer,video-enhance}
       FREE_TRIAL_PHONE_RISK_THRESHOLD: ${FREE_TRIAL_PHONE_RISK_THRESHOLD:-50}
     depends_on:
       postgres:

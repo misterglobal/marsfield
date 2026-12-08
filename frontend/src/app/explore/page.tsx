@@ -19,6 +19,7 @@ const nextSteps = [
   { n: '04', title: 'Plan a YouTube video', copy: 'Take a premise into a structured long-form plan.', href: '/youtube' },
   { n: '05', title: 'Organize a storyboard', copy: 'Keep scenes and creative assets together by project.', href: '/projects' },
   { n: '06', title: 'Browse your assets', copy: 'Find a previous image or clip to build on.', href: '/library' },
+  { n: '07', title: 'Transform a video', copy: 'Transfer a performance or swap one element in an existing clip.', href: '/transform' },
 ] as const;
 
 function Arrow({ diagonal = false }: { diagonal?: boolean }) {
