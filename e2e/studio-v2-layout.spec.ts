@@ -64,6 +64,10 @@ test("compact mobile keeps project actions and asset layout reachable without ho
   await expect(page.getByRole("link", { name: "Transform a clip" })).toBeVisible();
   await page.getByRole("button", { name: "Grid", exact: true }).click();
   await expect(page.locator('[data-layout="grid"]')).toBeVisible();
+  const inspector = await page.getByRole("button", { name: "Open contextual inspector" }).boundingBox();
+  expect(inspector!.x + inspector!.width).toBeLessThanOrEqual(360);
+  const composer = await page.getByRole("button", { name: "Create image" }).boundingBox();
+  expect(composer!.x + composer!.width).toBeLessThanOrEqual(360);
   expect(await page.getByRole("region", { name: "Creative workspace" }).evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
