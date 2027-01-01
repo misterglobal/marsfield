@@ -244,7 +244,7 @@ export class QueueService {
           startSeconds: clip.start_seconds,
           endSeconds: clip.end_seconds,
         }));
-        outputBuffer = await renderTimelineExport(clips);
+        outputBuffer = await renderTimelineExport(clips, typeof params.soundtrack_url === 'string' ? params.soundtrack_url : undefined);
         originalName = 'timeline-export.mp4';
         metadata = { workflow: prediction.workflow, clipCount: String(clips.length) };
       } else if (prediction.model === 'local/ffmpeg-title-overlay') {
@@ -258,7 +258,7 @@ export class QueueService {
         const sourceUrl = String(params.source_url || '');
         const timeSeconds = Number(params.time_seconds || 0);
         if (!sourceUrl) throw new Error('Thumbnail source video is missing');
-        outputBuffer = await extractThumbnailStill({ sourceUrl, timeSeconds });
+        outputBuffer = await extractThumbnailStill({ sourceUrl, timeSeconds, lastFrame: params.last_frame === true });
         mimeType = 'image/jpeg';
         assetType = 'image';
         originalName = `thumbnail-still-${params.index ?? 1}.jpg`;

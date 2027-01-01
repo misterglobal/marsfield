@@ -42,7 +42,7 @@ export function normalizeTimelineClip(input: {
   };
 }
 
-export async function renderTimelineExport(clips: TimelineClipInput[]): Promise<Buffer> {
+export async function renderTimelineExport(clips: TimelineClipInput[], soundtrackUrl?: string): Promise<Buffer> {
   if (clips.length < 1 || clips.length > 20) {
     throw new Error('Timeline export requires 1 to 20 clips');
   }
@@ -75,6 +75,7 @@ export async function renderTimelineExport(clips: TimelineClipInput[]): Promise<
     }
 
     await writeFile(listPath, normalizedClipPaths.map((clipPath) => `file '${clipPath.replace(/'/g, "'\\''")}'`).join('\n'));
+    const silentPath = soundtrackUrl ? path.join(tempDir, 'assembled.mp4') : outputPath;
     await execFileAsync('ffmpeg', [
       '-y',
       '-f', 'concat',
@@ -82,8 +83,23 @@ export async function renderTimelineExport(clips: TimelineClipInput[]): Promise<
       '-i', listPath,
       '-c', 'copy',
       '-movflags', '+faststart',
-      outputPath,
+      silentPath,
     ], { timeout: 10 * 60 * 1000, maxBuffer: 1024 * 1024 * 8 });
+
+    if (soundtrackUrl) {
+      const { stdout } = await execFileAsync('ffprobe', [
+        '-v', 'error', '-show_entries', 'format=duration',
+        '-of', 'default=noprint_wrappers=1:nokey=1', silentPath,
+      ], { timeout: 30_000 });
+      const duration = Number(stdout.trim());
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error('Could not determine timeline duration');
+      await execFileAsync('ffmpeg', [
+        '-y', '-i', silentPath, '-i', soundtrackUrl,
+        '-map', '0:v:0', '-map', '1:a:0',
+        '-c:v', 'copy', '-af', 'apad', '-c:a', 'aac', '-b:a', '192k',
+        '-t', String(duration), '-movflags', '+faststart', outputPath,
+      ], { timeout: 10 * 60 * 1000, maxBuffer: 1024 * 1024 * 8 });
+    }
 
     return await readFile(outputPath);
   } catch (error) {

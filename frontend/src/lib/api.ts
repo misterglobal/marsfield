@@ -165,6 +165,11 @@ export const api = {
     method: 'POST',
     body: JSON.stringify(payload),
   }),
+  updateProject: (id: string, payload: { name: string; description: string }) => request(`/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  duplicateProject: (id: string) => request(`/projects/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: '{}' }),
+  updateScene: (id: string, sceneId: string, payload: { title: string; prompt: string; duration_seconds: number | null; notes?: string }) => request(`/projects/${encodeURIComponent(id)}/storyboard-scenes/${encodeURIComponent(sceneId)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteScene: (id: string, sceneId: string) => request(`/projects/${encodeURIComponent(id)}/storyboard-scenes/${encodeURIComponent(sceneId)}`, { method: 'DELETE' }),
+  reorderScenes: (id: string, sceneIds: string[]) => request(`/projects/${encodeURIComponent(id)}/storyboard-reorder`, { method: 'POST', body: JSON.stringify({ scene_ids: sceneIds }) }),
   saveStoryboardScene: (projectId: string, payload: any) => request(`/projects/${projectId}/storyboard-scenes`, {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -172,6 +177,10 @@ export const api = {
   createStoryboardPlan: (projectId: string, payload: any) => request(`/projects/${projectId}/storyboard-plan`, {
     method: 'POST',
     body: JSON.stringify(payload),
+  }),
+  analyzeTimelineAudio: (projectId: string, assetId: string) => request(`/projects/${projectId}/audio-analysis`, {
+    method: 'POST',
+    body: JSON.stringify({ asset_id: assetId }),
   }),
   exportTimeline: (projectId: string, payload: any) => request(`/projects/${projectId}/timeline-export`, {
     method: 'POST',

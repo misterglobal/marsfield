@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { api } from "@/lib/api";
 import styles from "./studio-v2.module.css";
+import { FrameControls } from './FrameControls';
 
 export type VideoAttempt = { id: string; status: string; createdAt: string };
 
@@ -15,12 +16,13 @@ export function isGenerating(status?: string) {
 }
 
 export function ShotAnimation({
-  title, projectId, sceneId, frameId, suggestedMotion, video, latestAttempt, onRefresh, onGenerationSubmitted,
+  title, projectId, sceneId, frameId, imageUrl, suggestedMotion, video, latestAttempt, onRefresh, onGenerationSubmitted,
 }: {
   title: string;
   projectId: string;
   sceneId: string;
   frameId?: string;
+  imageUrl?: string;
   suggestedMotion?: string;
   video?: { url: string } | null;
   latestAttempt?: VideoAttempt | null;
@@ -100,6 +102,8 @@ export function ShotAnimation({
         }}>Animate image</button>
       )}
       {message && <p role="alert">{message}</p>}
+      {(imageUrl || video) && <FrameControls projectId={projectId} sceneId={sceneId} imageUrl={imageUrl} videoUrl={video?.url}
+        prompt={motion || suggestion} disabled={busy} onSubmitted={() => { onGenerationSubmitted(); onRefresh(); }} />}
     </div>
   );
 }

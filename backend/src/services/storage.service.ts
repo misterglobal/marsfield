@@ -131,6 +131,9 @@ export class StorageService {
         region: 'auto',
         endpoint: this.config.endpoint,
         forcePathStyle: true,
+        // Presigned browser PUTs have no request body at signing time. Avoid
+        // attaching an automatic checksum for an empty body to the URL.
+        requestChecksumCalculation: 'WHEN_REQUIRED',
         credentials: {
           accessKeyId: this.config.accessKeyId,
           secretAccessKey: this.config.secretAccessKey,

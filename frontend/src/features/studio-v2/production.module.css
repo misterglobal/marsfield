@@ -1,0 +1,17 @@
+.production { display: grid; gap: 1rem; width: 100%; min-width: 0; align-self: start; color: var(--mf-text-primary); }
+.production header span { color: var(--mf-text-muted); font-size: .8rem; }
+.production h2, .production h3 { margin: .25rem 0; }
+.panel { display: grid; gap: .8rem; padding: 1rem; border: 1px solid var(--mf-border-subtle); border-radius: 12px; background: var(--mf-surface-panel); min-width: 0; }
+.production label { display: grid; gap: .35rem; font-size: .85rem; }
+.production input, .production select, .production textarea { min-width: 0; max-width: 100%; padding: .5rem; color: var(--mf-text-primary); background: var(--mf-surface-canvas); border: 1px solid var(--mf-border-strong); border-radius: 7px; }
+.production button { padding: .45rem .7rem; color: var(--mf-text-primary); background: var(--mf-surface-raised); border: 1px solid var(--mf-border-strong); border-radius: 7px; cursor: pointer; }
+.production button:disabled { opacity: .5; cursor: not-allowed; }
+.actions, .clip, .strip { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.clip { padding: .65rem; border: 1px solid var(--mf-border-subtle); border-radius: 8px; }
+.clip input { width: 6rem; }
+.strip { flex-wrap: nowrap; overflow-x: auto; }
+.strip button { background: #392962; border-color: #8065c8; white-space: nowrap; }
+.mediaGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: .5rem; }
+.mediaGrid button { display: grid; gap: .4rem; text-align: left; }
+.mediaGrid img, .production video { width: 100%; border-radius: 7px; }
+.mediaGrid img { aspect-ratio: 16 / 9; object-fit: cover; }

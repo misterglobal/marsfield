@@ -200,7 +200,8 @@ router.post('/:id/packaging/thumbnails', authMiddleware, requireScope('assets:wr
       return;
     }
 
-    const times = await thumbnailCandidateTimes(asset.url, req.body?.times);
+    const lastFrame = req.body?.last_frame === true;
+    const times = lastFrame ? [0] : await thumbnailCandidateTimes(asset.url, req.body?.times);
     const reservation = await reserveGeneration({
       user,
       req,
@@ -221,11 +222,12 @@ router.post('/:id/packaging/thumbnails', authMiddleware, requireScope('assets:wr
           projectId: asset.projectId,
           workflow: 'thumbnail-stills',
           model: 'local/ffmpeg-thumbnail-stills',
-          prompt: `Thumbnail still at ${time}s`,
+          prompt: lastFrame ? 'Final frame for scene continuity' : `Thumbnail still at ${time}s`,
           inputParams: {
             source_asset_id: asset.id,
             source_url: asset.url,
             time_seconds: time,
+            last_frame: lastFrame,
             index: index + 1,
           },
           creditCost: 0,

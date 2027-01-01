@@ -9,6 +9,7 @@ import { finalizeGenerationReservation, GenerationGateError, reserveGeneration }
 import { getRemoteVideoDuration } from '../services/media-probe.service';
 import { STORYBOARD_IMAGE_WORKFLOWS } from '../services/storyboard-media.service';
 import { suggestShotMotion } from '../services/storyboard-motion.service';
+import { analyzeAudio } from '../services/audio-analysis.service';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -84,7 +85,7 @@ router.get('/:id', authMiddleware, requireScope('projects:read'), async (req: Au
           } },
         });
       };
-      const videoWorkflows = ['image-to-video'];
+      const videoWorkflows = ['image-to-video', 'multimodal-video'];
       const [project, imageResults, videoAttempts, videoResults] = await Promise.all([
         prisma.project.findFirst({
           where: projectFilter,
@@ -209,7 +210,7 @@ router.post('/', authMiddleware, requireScope('projects:write'), async (req: Aut
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
     const description = typeof req.body.description === 'string' ? req.body.description.trim() : null;
 
-    if (!name || name.length > 120) {
+    if (!name || name.length > 120 || (description?.length ?? 0) > 8000) {
       res.status(400).json({ error: 'Project name is required and must be under 120 characters' });
       return;
     }
@@ -227,6 +228,81 @@ router.post('/', authMiddleware, requireScope('projects:write'), async (req: Aut
     console.error('Create project error:', error);
     res.status(500).json({ error: 'Failed creating project' });
   }
+});
+
+router.patch('/:id', authMiddleware, requireScope('projects:write'), async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) { res.status(401).json({ error: 'Unauthorized' }); return; }
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  const description = typeof req.body.description === 'string' ? req.body.description.trim() : null;
+  if (!name || name.length > 120 || (description?.length ?? 0) > 8000) {
+    res.status(400).json({ error: 'Enter a project name up to 120 characters and a description up to 8000 characters.' }); return;
+  }
+  try {
+    const changed = await prisma.project.updateMany({ where: { id: req.params.id, userId: req.user.id }, data: { name, description } });
+    if (!changed.count) { res.status(404).json({ error: 'Project not found' }); return; }
+    res.json(await prisma.project.findUnique({ where: { id: req.params.id } }));
+  } catch { res.status(500).json({ error: 'Could not update project' }); }
+});
+
+router.post('/:id/duplicate', authMiddleware, requireScope('projects:write'), async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) { res.status(401).json({ error: 'Unauthorized' }); return; }
+  try {
+    const source = await prisma.project.findFirst({ where: { id: req.params.id, userId: req.user.id }, include: { scenes: { orderBy: { index: 'asc' } } } });
+    if (!source) { res.status(404).json({ error: 'Project not found' }); return; }
+    const copy = await prisma.project.create({ data: { userId: req.user.id, name: `${source.name.slice(0, 113)} (copy)`, description: source.description,
+      scenes: { create: source.scenes.map((scene) => ({ index: scene.index, title: scene.title, prompt: scene.prompt, notes: scene.notes, durationSeconds: scene.durationSeconds })) } } });
+    res.status(201).json(copy);
+  } catch { res.status(500).json({ error: 'Could not duplicate project' }); }
+});
+
+router.patch('/:id/storyboard-scenes/:sceneId', authMiddleware, requireScope('projects:write'), async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) { res.status(401).json({ error: 'Unauthorized' }); return; }
+  const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
+  const prompt = typeof req.body.prompt === 'string' ? req.body.prompt.trim() : '';
+  const duration = req.body.duration_seconds == null ? null : Number(req.body.duration_seconds);
+  if (!title || title.length > 160 || prompt.length > 8000 || (duration !== null && (!Number.isInteger(duration) || duration < 1 || duration > 1800))) {
+    res.status(400).json({ error: 'Invalid scene title, prompt or duration.' }); return;
+  }
+  try {
+    const result = await prisma.storyboardScene.updateMany({ where: { id: req.params.sceneId, projectId: req.params.id, project: { userId: req.user.id } },
+      data: { title, prompt, durationSeconds: duration, notes: typeof req.body.notes === 'string' ? req.body.notes.slice(0, 8000) : undefined } });
+    if (!result.count) { res.status(404).json({ error: 'Scene not found' }); return; }
+    res.json({ ok: true });
+  } catch { res.status(500).json({ error: 'Could not update scene' }); }
+});
+
+router.delete('/:id/storyboard-scenes/:sceneId', authMiddleware, requireScope('projects:write'), async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) { res.status(401).json({ error: 'Unauthorized' }); return; }
+  try {
+    const removed = await prisma.$transaction(async (tx) => {
+      const scene = await tx.storyboardScene.findFirst({ where: { id: req.params.sceneId, projectId: req.params.id, project: { userId: req.user!.id } } });
+      if (!scene) return false;
+      const pending = await tx.prediction.count({ where: { storyboardSceneId: scene.id, status: { in: ['pending', 'processing', 'starting', 'queued'] } } });
+      if (pending) throw new Error('Wait for this scene’s generation to finish before deleting it.');
+      await tx.prediction.updateMany({ where: { storyboardSceneId: scene.id }, data: { storyboardSceneId: null } });
+      await tx.storyboardScene.delete({ where: { id: scene.id } });
+      return true;
+    });
+    if (!removed) { res.status(404).json({ error: 'Scene not found' }); return; }
+    res.json({ ok: true });
+  } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : 'Could not delete scene' }); }
+});
+
+router.post('/:id/storyboard-reorder', authMiddleware, requireScope('projects:write'), async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) { res.status(401).json({ error: 'Unauthorized' }); return; }
+  const ids: unknown = req.body.scene_ids;
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string') || new Set(ids).size !== ids.length) {
+    res.status(400).json({ error: 'Provide unique scene IDs.' }); return;
+  }
+  try {
+    await prisma.$transaction(async (tx) => {
+      const scenes = await tx.storyboardScene.findMany({ where: { projectId: req.params.id, project: { userId: req.user!.id } }, select: { id: true } });
+      if (!scenes.length || scenes.length !== ids.length || scenes.some((scene) => !ids.includes(scene.id))) throw new Error('Scene list changed. Refresh and try again.');
+      for (let i = 0; i < ids.length; i++) await tx.storyboardScene.update({ where: { id: ids[i] }, data: { index: -i - 1 } });
+      for (let i = 0; i < ids.length; i++) await tx.storyboardScene.update({ where: { id: ids[i] }, data: { index: i } });
+    }, { isolationLevel: 'Serializable' });
+    res.json({ ok: true });
+  } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : 'Could not reorder scenes' }); }
 });
 
 // PATCH /api/v1/projects/:id/storyboard-scenes/:sceneId/prompt
@@ -390,6 +466,28 @@ router.post('/:id/storyboard-plan', authMiddleware, requireScope('projects:write
   }
 });
 
+// Analyze an owned library track for timeline editing.
+router.post('/:id/audio-analysis', authMiddleware, requireScope('projects:write'), requireScope('assets:read'), rateLimit('quote'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.user) { res.status(401).json({ error: 'Unauthorized' }); return; }
+    const project = await prisma.project.findFirst({ where: { id: req.params.id, userId: req.user.id }, select: { id: true } });
+    if (!project) { res.status(404).json({ error: 'Project not found' }); return; }
+    const assetId = req.body.asset_id;
+    if (typeof assetId !== 'string') { res.status(400).json({ error: 'Audio asset ID required' }); return; }
+    const asset = await prisma.asset.findFirst({
+      where: { id: assetId, userId: req.user.id, type: 'audio' },
+      include: { storageObject: { select: { url: true, mimeType: true } } },
+    });
+    if (!asset?.storageObject?.url || !asset.storageObject.mimeType?.startsWith('audio/')) {
+      res.status(404).json({ error: 'Audio asset not found' }); return;
+    }
+    res.json(await analyzeAudio(asset.storageObject.url));
+  } catch (error) {
+    console.error('Audio analysis failed:', error);
+    res.status(400).json({ error: 'Could not analyze audio. Use a supported track under 10 minutes.' });
+  }
+});
+
 // POST /api/v1/projects/:id/timeline-export
 router.post('/:id/timeline-export', authMiddleware, requireScope('projects:write'), rateLimit('generation'), async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -425,6 +523,19 @@ router.post('/:id/timeline-export', authMiddleware, requireScope('projects:write
       include: { storageObject: { select: { url: true, mimeType: true } } },
     });
     const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
+    let soundtrackUrl: string | null = null;
+    const soundtrackId = req.body.soundtrack_asset_id;
+    if (soundtrackId !== undefined && soundtrackId !== null && soundtrackId !== '') {
+      if (typeof soundtrackId !== 'string') throw new Error('Invalid soundtrack asset ID');
+      const soundtrack = await prisma.asset.findFirst({
+        where: { id: soundtrackId, userId: user.id, type: 'audio' },
+        include: { storageObject: { select: { url: true, mimeType: true } } },
+      });
+      if (!soundtrack?.storageObject?.url || !soundtrack.storageObject.mimeType?.startsWith('audio/')) {
+        throw new Error('Soundtrack is missing, unauthorized, or invalid');
+      }
+      soundtrackUrl = soundtrack.storageObject.url;
+    }
     const clips = requestedClips.map((clip: TimelineExportRequestClip) => {
       const asset = assetsById.get(String(clip.asset_id || ''));
       if (!asset?.storageObject?.url || !asset.storageObject.mimeType?.startsWith('video/')) {
@@ -474,7 +585,8 @@ router.post('/:id/timeline-export', authMiddleware, requireScope('projects:write
             start_seconds: clips[index].startSeconds,
             end_seconds: clips[index].endSeconds ?? null,
           })),
-          audio: 'disabled-v1',
+          soundtrack_asset_id: soundtrackId || null,
+          soundtrack_url: soundtrackUrl,
         },
         variationIndex: 0,
         variationCount: 1,

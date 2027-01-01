@@ -28,6 +28,7 @@ interface StudioState {
 }
 
 type StudioAction =
+  | { type: "upsert-project"; project: Project; select?: boolean }
   | { type: "select-project"; projectId: EntityId | null }
   | { type: "use-scene"; sceneId: EntityId; prompt: string }
   | { type: "clear-scene" }
@@ -68,6 +69,9 @@ const initialState: StudioState = {
 
 function studioReducer(state: StudioState, action: StudioAction): StudioState {
   switch (action.type) {
+    case "upsert-project":
+      return { ...state, projects: [action.project, ...state.projects.filter((p) => p.id !== action.project.id)],
+        ...(action.select ? { selectedProjectId: action.project.id, selectedAssetId: null, selectedSceneId: null, assets: [], assetsLoading: true } : {}) };
     case "select-project":
       if (state.selectedProjectId === action.projectId) return state;
       return { ...state, selectedProjectId: action.projectId, selectedAssetId: null, selectedSceneId: null, assets: [], assetsLoading: true };

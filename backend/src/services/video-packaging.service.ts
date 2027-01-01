@@ -114,12 +114,16 @@ export async function renderTitleOverlayVideo(input: {
 export async function extractThumbnailStill(input: {
   sourceUrl: string;
   timeSeconds: number;
+  lastFrame?: boolean;
 }): Promise<Buffer> {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), 'marsfield-thumbnail-still-'));
   const outputPath = path.join(tempDir, 'thumbnail-still.jpg');
 
   try {
-    await execFileAsync('ffmpeg', [
+      await execFileAsync('ffmpeg', input.lastFrame ? [
+        '-y', '-sseof', '-1', '-i', input.sourceUrl,
+        '-vf', 'scale=1280:-2', '-q:v', '3', '-update', '1', outputPath,
+      ] : [
       '-y',
       '-ss', String(Math.max(0, input.timeSeconds)),
       '-i', input.sourceUrl,
