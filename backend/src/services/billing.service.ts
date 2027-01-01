@@ -76,6 +76,11 @@ function getBaseCredits(input: GenerationBillingInput): number {
     }
   }
 
+  if (input.model === 'kwaivgi/kling-v4-image') {
+    const resolution = input.params?.resolution || '2k';
+    const base = resolution === '8k' ? 12 : resolution === '4k' ? 6 : 3;
+    return base + (Array.isArray(input.params?.reference_image_ids) ? Math.min(10, input.params.reference_image_ids.length) : 0);
+  }
   if (input.model === 'google/nano-banana-pro') {
     return input.params?.resolution === '4K' ? 6 : 3;
   }
@@ -125,7 +130,7 @@ export function quoteGeneration(input: GenerationBillingInput): GenerationBillin
       totalCredits: 0,
     };
   }
-  const additionalOutputCredits = input.model === 'google/nano-banana-pro'
+  const additionalOutputCredits = input.model === 'google/nano-banana-pro' || input.model === 'kwaivgi/kling-v4-image'
     ? baseCredits
     : Math.ceil(baseCredits * 0.75);
   const variationCredits = Math.max(0, variationCount - 1) * additionalOutputCredits;

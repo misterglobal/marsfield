@@ -12,21 +12,21 @@ interface ExistingGenerationResponse {
 
 export interface ImageGenerationRequest {
   prompt: string;
+  model?: ImageModel;
+  aspectRatio?: string;
+  klingResolution?: '2k' | '4k' | '8k';
   projectId?: string;
   storyboardSceneId?: string;
   referenceStorageObjectId?: string;
 }
+
+export type ImageModel = 'google/nano-banana-2' | 'kwaivgi/kling-v4-image';
 
 export interface GenerationOptions {
   signal?: AbortSignal;
   onUpdate?: (job: GenerationJob) => void;
   onSubmitted?: () => void;
 }
-
-const IMAGE_ADAPTER: GenerationProviderMetadata = {
-  adapter: "marsfield-text-to-image",
-  model: "google/nano-banana-2",
-};
 
 const POLL_INTERVAL_MS = 1_500;
 const MAX_POLLS = 120;
@@ -81,6 +81,8 @@ export async function generateImage(
 ): Promise<GenerationJob> {
   const prompt = request.prompt.trim();
   if (!prompt) throw new Error("Describe the image you want to create.");
+  const model = request.model ?? 'google/nano-banana-2';
+  const adapter: GenerationProviderMetadata = { adapter: 'marsfield-text-to-image', model };
 
   const now = new Date().toISOString();
   const jobId = crypto.randomUUID();
@@ -95,7 +97,7 @@ export async function generateImage(
     progress: 5,
     results: [],
     credits: { charged: 0, unit: "credits" },
-    provider: IMAGE_ADAPTER,
+    provider: adapter,
     createdAt: now,
     updatedAt: now,
   };
@@ -104,14 +106,14 @@ export async function generateImage(
   try {
     const submitted = await api.generate({
       workflow: "text-to-image",
-      model: IMAGE_ADAPTER.model,
+      model,
       prompt,
       project_id: request.projectId,
       storyboard_scene_id: request.storyboardSceneId,
       params: {
-        aspect_ratio: "1:1",
-        resolution: "1K",
-        output_format: "jpg",
+        aspect_ratio: request.aspectRatio ?? "1:1",
+        resolution: model === 'kwaivgi/kling-v4-image' ? request.klingResolution ?? '2k' : '1K',
+        ...(model === 'google/nano-banana-2' ? { output_format: 'jpg' } : {}),
         variations: 1,
         reference_image_ids: request.referenceStorageObjectId
           ? [request.referenceStorageObjectId]
@@ -131,7 +133,7 @@ export async function generateImage(
         progress: status === "completed" ? 100 : terminal ? job.progress : Math.min(90, 15 + polls),
         results: makeResult(jobId, response),
         credits: { charged: submitted.credits_charged ?? 0, unit: "credits" },
-        provider: { ...IMAGE_ADAPTER, providerJobId: response.id, rawStatus: response.status },
+        provider: { ...adapter, providerJobId: response.id, rawStatus: response.status },
         error: status === "failed" ? {
           code: "generation_failed",
           message: response.error || "Image generation failed.",

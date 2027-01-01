@@ -1,4 +1,5 @@
 import Replicate from 'replicate';
+import { getModelDefinition } from '../config/model-registry';
 
 export interface PredictionInput {
   prompt?: string;
@@ -67,7 +68,7 @@ export class ReplicateService {
     return {
       id: mockId,
       status: 'succeeded',
-      outputUrl: model.includes('flux') || model.includes('diffusion') || model.includes('banana') || model.includes('recraft')
+      outputUrl: getModelDefinition(model)?.output === 'image'
         ? 'https://picsum.photos/800/600' // Mock Image
         : 'https://www.w3schools.com/html/mov_bbb.mp4', // Mock Video
     };
