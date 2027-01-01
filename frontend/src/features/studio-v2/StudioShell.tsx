@@ -60,7 +60,7 @@ function StudioNavigation() {
           </div>
         )}
       </div>
-      <p className={styles.internalLabel}>Internal preview</p>
+      <Link href="/explore" className={styles.internalLabel}>Explore tools ↗</Link>
     </aside>
   );
 }
@@ -70,6 +70,7 @@ function StudioInspector() {
 
   return (
     <aside
+      hidden={!state.workspace.inspectorOpen}
       id="studio-v2-inspector"
       className={`${styles.inspector} ${state.workspace.inspectorOpen ? styles.inspectorOpen : ""}`}
       aria-label="Contextual inspector"
@@ -94,6 +95,7 @@ function StudioInspector() {
   );
 }
 
+<<<<<<< HEAD
 function StudioComposer({ onGenerationSubmitted, model, setModel }: {
   onGenerationSubmitted: () => void; model: ImageModel; setModel: (model: ImageModel) => void;
 }) {
@@ -101,6 +103,10 @@ function StudioComposer({ onGenerationSubmitted, model, setModel }: {
   const [aspectRatio, setAspectRatio] = useState('1:1');
   const [klingResolution, setKlingResolution] = useState<'2k' | '4k' | '8k'>('2k');
   const referenceStorageObjectId = getSelectedImageReferenceId(state.assets, state.selectedAssetId);
+=======
+function StudioComposer({ onGenerationSubmitted }: { onGenerationSubmitted: () => void }) {
+  const { state, selectedProject, selectedAsset, dispatch } = useStudio();
+>>>>>>> origin/main
   const abortController = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   const activeUserId = useRef(state.activeUserId);
@@ -166,7 +172,7 @@ function StudioComposer({ onGenerationSubmitted, model, setModel }: {
           disabled={!state.activeUserId}
           value={state.workspace.composerDraft}
           onChange={(event) => dispatch({ type: "set-composer-draft", value: event.target.value })}
-          placeholder="Describe the creative outcome. Tools and models will come later."
+          placeholder="Describe the subject, setting, and look of your image…"
           rows={2}
         />
         <button
@@ -182,9 +188,15 @@ function StudioComposer({ onGenerationSubmitted, model, setModel }: {
         )}
       </div>
       <div className={styles.composerMeta}>
+<<<<<<< HEAD
         <span>{referenceStorageObjectId ? "1 image reference attached" : "No references attached"}</span>
+=======
+        {selectedAsset?.kind === "image" && selectedAsset.storageObjectId
+          ? <button type="button" className={styles.cancelButton} onClick={() => dispatch({ type: "select-asset", assetId: null })} aria-label="Remove image reference" title={selectedAsset.name}>1 image reference attached <span aria-hidden="true">×</span></button>
+          : <span>No references attached</span>}
+>>>>>>> origin/main
         {state.selectedSceneId && <button type="button" className={styles.cancelButton} onClick={() => dispatch({ type: "clear-scene" })}>Detach storyboard shot</button>}
-        <span>Image generation · {activeJob ? `${activeJob.credits.charged} credits charged` : "existing Marsfield API"}</span>
+        <span className={styles.destination} title={selectedProject?.name}>Saving to {selectedProject?.name ?? "Asset Library"}</span>
       </div>
     </form>
   );
@@ -195,6 +207,7 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
 }) {
   const [showStoryboard, setShowStoryboard] = useState(Boolean(openStoryboard));
   const { state, selectedProject, dispatch } = useStudio();
+<<<<<<< HEAD
   const activeJob = state.jobs[0];
   const [model, setModel] = useState<ImageModel>('google/nano-banana-2');
   const alternativeModel: ImageModel = activeJob?.provider?.model === 'kwaivgi/kling-v4-image'
@@ -204,12 +217,38 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
     if (activeJob) dispatch({ type: "set-composer-draft", value: activeJob.prompt });
     requestAnimationFrame(() => document.getElementById("studio-v2-prompt")?.focus());
   };
+=======
+  const activeJob = state.jobs.find((job) => !selectedProject || job.projectId === selectedProject.id);
+  const inStoryboard = Boolean(showStoryboard && selectedProject);
+  const projectQuery = selectedProject ? `?project_id=${encodeURIComponent(selectedProject.id)}` : "";
+  const workspaceRef = useRef<HTMLElement>(null);
+  const inspectorButton = useRef<HTMLButtonElement>(null);
+  const navigationButton = useRef<HTMLButtonElement>(null);
+  const hasLoaded = state.activeUserId && !state.projectsLoading && !state.assetsLoading;
+
+  useEffect(() => { workspaceRef.current?.scrollTo({ top: 0 }); }, [inStoryboard, selectedProject?.id]);
+  useEffect(() => {
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (state.workspace.inspectorOpen) {
+        dispatch({ type: "set-inspector-open", open: false });
+        inspectorButton.current?.focus();
+      } else if (state.workspace.navigationOpen) {
+        dispatch({ type: "set-navigation-open", open: false });
+        navigationButton.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [dispatch, state.workspace.inspectorOpen, state.workspace.navigationOpen]);
+>>>>>>> origin/main
 
   return (
     <div className={styles.workspace} role="region" aria-label="Studio V2 workspace">
       <header className={styles.workspaceHeader}>
         <div className={styles.mobileActions}>
           <IconButton
+            ref={navigationButton}
             aria-label="Open Studio navigation"
             aria-controls="studio-v2-navigation"
             aria-expanded={state.workspace.navigationOpen}
@@ -218,20 +257,14 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
             ☰
           </IconButton>
         </div>
-        <div>
-          <span className={styles.eyebrow}>Creative work first</span>
-          <h1>{selectedProject?.name ?? "All creative work"}</h1>
-          {selectedProject && <button type="button" className={styles.storyboardToggle} aria-pressed={showStoryboard} onClick={() => setShowStoryboard(!showStoryboard)}>{showStoryboard ? "Show workspace" : "Show storyboard"}</button>}
+        <div className={styles.projectHeading}>
+          <span className={styles.eyebrow}>Studio V2 / {selectedProject ? "Project" : "Workspace"}</span>
+          <h1 title={selectedProject?.name}>{selectedProject?.name ?? "All creative work"}</h1>
         </div>
         <div className={styles.workspaceTools}>
           {state.activeUserId && <StudioCredits revision={creditRevision} />}
-          <SegmentedControl
-            label="Workspace view"
-            value={state.workspace.view}
-            options={[{ label: "Board", value: "board" }, { label: "Grid", value: "grid" }]}
-            onChange={(view) => dispatch({ type: "set-workspace-view", view: view as WorkspaceView })}
-          />
           <IconButton
+            ref={inspectorButton}
             aria-label="Open contextual inspector"
             aria-controls="studio-v2-inspector"
             aria-expanded={state.workspace.inspectorOpen}
@@ -241,16 +274,30 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
           </IconButton>
         </div>
       </header>
-      <StudioRegion label="Creative workspace" className={styles.canvas}>
+      <StudioRegion label="Creative workspace" className={styles.canvas} regionRef={workspaceRef}>
+        {hasLoaded && !state.loadError && (!projectId || selectedProject) && (
+          <div className={styles.workflowBar}>
+            <div>
+              <span className={styles.eyebrow}>{inStoryboard ? "Production" : "Create"}</span>
+              <p>{inStoryboard ? "Plan and animate your shots." : selectedProject ? "Create and reuse media in this project." : "Create a frame or start with an existing asset."}</p>
+            </div>
+            <div className={styles.workflowActions} role="group" aria-label="Creative tools">
+              {selectedProject && <button type="button" className={styles.storyboardToggle} aria-pressed={inStoryboard} onClick={() => setShowStoryboard(!showStoryboard)}>{inStoryboard ? "Show workspace" : "Show storyboard"}</button>}
+              <Link href={`/characters${projectQuery}`}>Cast &amp; wardrobe</Link>
+              <Link href={`/transform${projectQuery}`}>Transform a clip</Link>
+            </div>
+          </div>
+        )}
         {state.loadError ? (
           <EmptyState eyebrow="Workspace unavailable" title="We couldn't load your workspace" description={state.loadError} />
         ) : projectId && !selectedProject ? (
           state.projectsLoading && state.activeUserId ? <p role="status">Loading project…</p> : <EmptyState eyebrow="Storyboard" title="Project unavailable" description="Sign in with the account that owns this project, or choose another project." />
-        ) : showStoryboard && selectedProject ? (
+        ) : inStoryboard && selectedProject ? (
           <ProjectStoryboard key={selectedProject.id} projectId={selectedProject.id} jobs={state.jobs} selectedSceneId={state.selectedSceneId} onGenerationSubmitted={onGenerationSubmitted} onUseShot={(sceneId, prompt) => {
             dispatch({ type: "use-scene", sceneId, prompt });
             document.getElementById("studio-v2-prompt")?.focus();
           }} />
+<<<<<<< HEAD
         ) : activeJob ? (
           <article className={styles.generationCard} aria-live="polite" data-error-code={activeJob.error?.code}>
             <span className={styles.eyebrow}>Image generation</span>
@@ -283,32 +330,73 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
             <p className={styles.generationMeta}>{activeJob.status} · {activeJob.progress}% · {activeJob.credits.charged} credits</p>
           </article>
         ) : state.projectsLoading || state.assetsLoading ? (
+=======
+        ) : !state.restored || (state.activeUserId && (state.projectsLoading || state.assetsLoading)) ? (
+>>>>>>> origin/main
           <p role="status">Loading workspace…</p>
-        ) : state.assets.length > 0 ? (
-          <div className={styles.assetGrid} aria-label="Workspace assets">
-            {state.assets.map((asset) => (
-              <button
-                type="button"
-                key={asset.id}
-                className={state.selectedAssetId === asset.id ? styles.assetSelected : ""}
-                aria-pressed={state.selectedAssetId === asset.id}
-                disabled={asset.kind !== "image" || !asset.storageObjectId}
-                onClick={() => dispatch({ type: "select-asset", assetId: asset.id })}
-              >
-                {asset.kind === "image" && (asset.thumbnailUrl || asset.url) ? (
-                  <Image src={asset.thumbnailUrl || asset.url} alt="" width={240} height={240} unoptimized />
-                ) : <span className={styles.assetPlaceholder}>{asset.kind}</span>}
-                <span>{asset.name}</span>
-              </button>
-            ))}
-          </div>
+        ) : !state.activeUserId ? (
+          <EmptyState eyebrow="Studio V2" title="Sign in to create" description="Your projects, assets, and credits will appear here when you sign in." action={<Link href="/">Go to Marsfield</Link>} />
         ) : (
-          <EmptyState
-            eyebrow="Unified generation"
-            title="Start with the creative outcome"
-            description="Describe an image and Studio V2 will handle the existing generation API, lifecycle, credits, and result without exposing provider-specific controls."
-            action={<button type="button" onClick={() => document.getElementById("studio-v2-prompt")?.focus()}>Describe an image</button>}
-          />
+          <>
+            {activeJob && <article className={styles.generationCard} aria-live="polite" data-error-code={activeJob.error?.code}>
+              <span className={styles.eyebrow}>Image generation</span>
+              <h2>{activeJob.status === "completed" ? "Image ready" : activeJob.status === "failed" ? "Generation failed" : activeJob.status === "cancelled" ? "Tracking cancelled" : "Creating your image"}</h2>
+              <p>{activeJob.prompt}</p>
+              {(activeJob.status === "queued" || activeJob.status === "processing") && (
+                <div className={styles.progress} role="progressbar" aria-label="Image generation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={activeJob.progress}>
+                  <span style={{ width: `${activeJob.progress}%` }} />
+                </div>
+              )}
+              {activeJob.error && <p className={styles.generationError}>{activeJob.error.message}</p>}
+              {activeJob.error && (
+                <p>{activeJob.error.retryable ? "You can try this request again." : "Review your account or request before trying again."}</p>
+              )}
+              {activeJob.results[0] && (
+                <Image
+                  className={styles.generatedImage}
+                  src={activeJob.results[0].url}
+                  alt={`Generated result for ${activeJob.prompt}`}
+                  width={768}
+                  height={768}
+                  unoptimized
+                />
+              )}
+              <p className={styles.generationMeta}>{activeJob.status} · {activeJob.progress}% · {activeJob.credits.charged} credits</p>
+            </article>}
+            <section className={styles.assetSection} aria-labelledby="studio-assets-title">
+              <header className={styles.assetHeader}>
+                <div><h2 id="studio-assets-title">{selectedProject ? "Project assets" : "Workspace assets"}</h2><p>{state.assets.length} {state.assets.length === 1 ? "item" : "items"} · Select an image to use as a reference</p></div>
+                <SegmentedControl
+                  label="Workspace view"
+                  value={state.workspace.view}
+                  options={[{ label: "Board", value: "board" }, { label: "Grid", value: "grid" }]}
+                  onChange={(view) => dispatch({ type: "set-workspace-view", view: view as WorkspaceView })}
+                />
+              </header>
+            {state.assets.length > 0 ? <div className={styles.assetGrid} data-layout={state.workspace.view} aria-label="Workspace assets">
+              {state.assets.map((asset) => (
+                <button
+                  type="button"
+                  key={asset.id}
+                  className={state.selectedAssetId === asset.id ? styles.assetSelected : ""}
+                  aria-pressed={state.selectedAssetId === asset.id}
+                  disabled={asset.kind !== "image" || !asset.storageObjectId}
+                  onClick={() => dispatch({ type: "select-asset", assetId: asset.id })}
+                >
+                  {asset.thumbnailUrl || (asset.kind === "image" && asset.url) ? (
+                    <Image src={asset.thumbnailUrl || asset.url} alt="" width={240} height={240} unoptimized />
+                  ) : <span className={styles.assetPlaceholder}>{asset.kind}</span>}
+                  <span className={styles.assetCaption}><strong title={asset.name}>{asset.name}</strong><small aria-hidden="true">{asset.kind}{state.selectedAssetId === asset.id && " · Attached"}</small></span>
+                </button>
+              ))}
+            </div> : !activeJob && <EmptyState
+              eyebrow="First frame"
+              title="Start with the creative outcome"
+              description={selectedProject ? "No assets in this project yet. Create your first image or open the storyboard to work from a shot." : "Describe your first image below, or choose a project to pick up where you left off."}
+              action={<button type="button" onClick={() => document.getElementById("studio-v2-prompt")?.focus()}>Describe an image</button>}
+            />}
+            </section>
+          </>
         )}
       </StudioRegion>
       {(!projectId || selectedProject) && <StudioComposer onGenerationSubmitted={onGenerationSubmitted} model={model} setModel={setModel} />}
