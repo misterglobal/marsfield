@@ -105,7 +105,7 @@ function StudioComposer({ onGenerationSubmitted, model, setModel }: {
   const abortController = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   const activeUserId = useRef(state.activeUserId);
-  const activeJob = state.jobs[0];
+  const activeJob = state.jobs.find((job) => !selectedProject || job.projectId === selectedProject.id);
 
   useEffect(() => {
     activeUserId.current = state.activeUserId;
