@@ -95,18 +95,13 @@ function StudioInspector() {
   );
 }
 
-<<<<<<< HEAD
 function StudioComposer({ onGenerationSubmitted, model, setModel }: {
   onGenerationSubmitted: () => void; model: ImageModel; setModel: (model: ImageModel) => void;
 }) {
-  const { state, dispatch } = useStudio();
+  const { state, selectedProject, selectedAsset, dispatch } = useStudio();
   const [aspectRatio, setAspectRatio] = useState('1:1');
   const [klingResolution, setKlingResolution] = useState<'2k' | '4k' | '8k'>('2k');
   const referenceStorageObjectId = getSelectedImageReferenceId(state.assets, state.selectedAssetId);
-=======
-function StudioComposer({ onGenerationSubmitted }: { onGenerationSubmitted: () => void }) {
-  const { state, selectedProject, selectedAsset, dispatch } = useStudio();
->>>>>>> origin/main
   const abortController = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   const activeUserId = useRef(state.activeUserId);
@@ -188,13 +183,9 @@ function StudioComposer({ onGenerationSubmitted }: { onGenerationSubmitted: () =
         )}
       </div>
       <div className={styles.composerMeta}>
-<<<<<<< HEAD
-        <span>{referenceStorageObjectId ? "1 image reference attached" : "No references attached"}</span>
-=======
-        {selectedAsset?.kind === "image" && selectedAsset.storageObjectId
+        {referenceStorageObjectId && selectedAsset
           ? <button type="button" className={styles.cancelButton} onClick={() => dispatch({ type: "select-asset", assetId: null })} aria-label="Remove image reference" title={selectedAsset.name}>1 image reference attached <span aria-hidden="true">×</span></button>
           : <span>No references attached</span>}
->>>>>>> origin/main
         {state.selectedSceneId && <button type="button" className={styles.cancelButton} onClick={() => dispatch({ type: "clear-scene" })}>Detach storyboard shot</button>}
         <span className={styles.destination} title={selectedProject?.name}>Saving to {selectedProject?.name ?? "Asset Library"}</span>
       </div>
@@ -207,17 +198,6 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
 }) {
   const [showStoryboard, setShowStoryboard] = useState(Boolean(openStoryboard));
   const { state, selectedProject, dispatch } = useStudio();
-<<<<<<< HEAD
-  const activeJob = state.jobs[0];
-  const [model, setModel] = useState<ImageModel>('google/nano-banana-2');
-  const alternativeModel: ImageModel = activeJob?.provider?.model === 'kwaivgi/kling-v4-image'
-    ? 'google/nano-banana-2' : 'kwaivgi/kling-v4-image';
-  const selectAlternative = () => {
-    setModel(alternativeModel);
-    if (activeJob) dispatch({ type: "set-composer-draft", value: activeJob.prompt });
-    requestAnimationFrame(() => document.getElementById("studio-v2-prompt")?.focus());
-  };
-=======
   const activeJob = state.jobs.find((job) => !selectedProject || job.projectId === selectedProject.id);
   const inStoryboard = Boolean(showStoryboard && selectedProject);
   const projectQuery = selectedProject ? `?project_id=${encodeURIComponent(selectedProject.id)}` : "";
@@ -241,7 +221,14 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
     document.addEventListener("keydown", dismiss);
     return () => document.removeEventListener("keydown", dismiss);
   }, [dispatch, state.workspace.inspectorOpen, state.workspace.navigationOpen]);
->>>>>>> origin/main
+  const [model, setModel] = useState<ImageModel>('google/nano-banana-2');
+  const alternativeModel: ImageModel = activeJob?.provider?.model === 'kwaivgi/kling-v4-image'
+    ? 'google/nano-banana-2' : 'kwaivgi/kling-v4-image';
+  const selectAlternative = () => {
+    setModel(alternativeModel);
+    if (activeJob) dispatch({ type: "set-composer-draft", value: activeJob.prompt });
+    requestAnimationFrame(() => document.getElementById("studio-v2-prompt")?.focus());
+  };
 
   return (
     <div className={styles.workspace} role="region" aria-label="Studio V2 workspace">
@@ -297,42 +284,7 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
             dispatch({ type: "use-scene", sceneId, prompt });
             document.getElementById("studio-v2-prompt")?.focus();
           }} />
-<<<<<<< HEAD
-        ) : activeJob ? (
-          <article className={styles.generationCard} aria-live="polite" data-error-code={activeJob.error?.code}>
-            <span className={styles.eyebrow}>Image generation</span>
-            <h2>{activeJob.status === "completed" ? "Image ready" : activeJob.status === "failed" ? "Generation failed" : activeJob.status === "cancelled" ? "Tracking cancelled" : "Creating your image"}</h2>
-            <p>{activeJob.prompt}</p>
-            {(activeJob.status === "queued" || activeJob.status === "processing") && (
-              <div className={styles.progress} role="progressbar" aria-label="Image generation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={activeJob.progress}>
-                <span style={{ width: `${activeJob.progress}%` }} />
-              </div>
-            )}
-            {activeJob.error && <p className={styles.generationError}>{activeJob.error.message}</p>}
-            {activeJob.error && (
-              <p>{activeJob.error.retryable ? "You can try this request again." : "Review your account or request before trying again."}</p>
-            )}
-            {activeJob.status === "failed" && (
-              <button type="button" className={styles.storyboardToggle} onClick={selectAlternative}>
-                Use {alternativeModel === 'kwaivgi/kling-v4-image' ? 'Kling Image 4.0' : 'Nano Banana 2'}
-              </button>
-            )}
-            {activeJob.results[0] && (
-              <Image
-                className={styles.generatedImage}
-                src={activeJob.results[0].url}
-                alt={`Generated result for ${activeJob.prompt}`}
-                width={768}
-                height={768}
-                unoptimized
-              />
-            )}
-            <p className={styles.generationMeta}>{activeJob.status} · {activeJob.progress}% · {activeJob.credits.charged} credits</p>
-          </article>
-        ) : state.projectsLoading || state.assetsLoading ? (
-=======
         ) : !state.restored || (state.activeUserId && (state.projectsLoading || state.assetsLoading)) ? (
->>>>>>> origin/main
           <p role="status">Loading workspace…</p>
         ) : !state.activeUserId ? (
           <EmptyState eyebrow="Studio V2" title="Sign in to create" description="Your projects, assets, and credits will appear here when you sign in." action={<Link href="/">Go to Marsfield</Link>} />
@@ -350,6 +302,11 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
               {activeJob.error && <p className={styles.generationError}>{activeJob.error.message}</p>}
               {activeJob.error && (
                 <p>{activeJob.error.retryable ? "You can try this request again." : "Review your account or request before trying again."}</p>
+              )}
+              {activeJob.status === "failed" && (
+                <button type="button" className={styles.storyboardToggle} onClick={selectAlternative}>
+                  Use {alternativeModel === 'kwaivgi/kling-v4-image' ? 'Kling Image 4.0' : 'Nano Banana 2'}
+                </button>
               )}
               {activeJob.results[0] && (
                 <Image
