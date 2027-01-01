@@ -10,6 +10,7 @@ import { getRemoteVideoDuration } from '../services/media-probe.service';
 import { STORYBOARD_IMAGE_WORKFLOWS } from '../services/storyboard-media.service';
 import { suggestShotMotion } from '../services/storyboard-motion.service';
 import { analyzeAudio } from '../services/audio-analysis.service';
+import { appendStoryboardScene, StoryboardAppendConflictError } from '../services/append-storyboard-scene.service';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -329,6 +330,30 @@ router.patch('/:id/storyboard-scenes/:sceneId/prompt', authMiddleware, requireSc
   } catch (error) {
     console.error('Update storyboard shot prompt error:', error);
     res.status(500).json({ error: 'Failed saving shot prompt' });
+  }
+});
+
+// Append a new scene without updating any existing scene at an index.
+router.post('/:id/storyboard-scenes/append', authMiddleware, requireScope('projects:write'), async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user;
+  if (!user) { res.status(401).json({ error: 'Unauthorized' }); return; }
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+  const duration = req.body?.duration_seconds == null ? null : Number(req.body.duration_seconds);
+  if (!title || title.length > 160 || prompt.length > 8000 ||
+      (duration !== null && (!Number.isInteger(duration) || duration < 1 || duration > 1800))) {
+    res.status(400).json({ error: 'Invalid scene title, prompt or duration.' }); return;
+  }
+  try {
+    const scene = await appendStoryboardScene(prisma, { projectId: req.params.id, userId: user.id, title, prompt, durationSeconds: duration });
+    if (!scene) { res.status(404).json({ error: 'Project not found' }); return; }
+    res.status(201).json(scene);
+  } catch (error) {
+    if (error instanceof StoryboardAppendConflictError) {
+      res.status(409).json({ error: 'Storyboard changed. Refresh and try again.' }); return;
+    }
+    console.error('Append storyboard scene error:', error);
+    res.status(500).json({ error: 'Could not add scene' });
   }
 });
 

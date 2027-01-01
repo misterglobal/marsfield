@@ -248,7 +248,7 @@ function StudioWorkspace({ view, setView, projectId, creditRevision, onGeneratio
         </div>
       </header>
       <StudioRegion label="Creative workspace" className={styles.canvas}>
-        {view === 'overview' ? <ProjectWorkspace project={selectedProject} projects={state.projects}
+        {view === 'overview' ? <ProjectWorkspace key={selectedProject?.id ?? 'no-project'} project={selectedProject} projects={state.projects}
           onSelect={(id) => dispatch({ type: 'select-project', projectId: id })}
           onSave={(project: Project, select) => dispatch({ type: 'upsert-project', project: {
             id: project.id, name: project.name, description: project.description ?? undefined,
