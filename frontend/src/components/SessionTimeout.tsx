@@ -24,6 +24,7 @@ function storedActivityTime(now: number): number {
 
 export function SessionTimeout({ onExpire }: SessionTimeoutProps) {
   const [showWarning, setShowWarning] = useState(false);
+  const [secondsRemaining, setSecondsRemaining] = useState(10);
   const lastActivityRef = useRef(0);
   const lastWriteRef = useRef(0);
   const expiredRef = useRef(false);
@@ -85,7 +86,9 @@ export function SessionTimeout({ onExpire }: SessionTimeoutProps) {
         expire();
         return;
       }
-      updateWarning(idleTime >= SESSION_WARNING_AT_MS);
+      const warning = idleTime >= SESSION_WARNING_AT_MS;
+      if (warning) setSecondsRemaining(Math.max(1, Math.ceil((SESSION_IDLE_TIMEOUT_MS - idleTime) / 1000)));
+      updateWarning(warning);
     };
 
     const handleSessionExpired = () => expire();
@@ -139,7 +142,7 @@ export function SessionTimeout({ onExpire }: SessionTimeoutProps) {
       >
         <h2 id="session-timeout-title" style={{ margin: 0 }}>Your session is about to expire</h2>
         <p id="session-timeout-description" style={{ color: 'var(--foreground-muted)', lineHeight: 1.6 }}>
-          You have been inactive. MarsField will sign you out in two minutes to protect your account.
+          You have been inactive. Marsfield will sign you out in {secondsRemaining} seconds. Continue your session to stay signed in.
         </p>
         <button ref={continueButtonRef} type="button" className="btn btn-primary" onClick={continueSession} autoFocus>
           Continue session

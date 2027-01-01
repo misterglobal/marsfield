@@ -5,12 +5,13 @@ import { planStoryboard } from '../services/storyboard-planner.service';
 import { queueService } from '../services/queue.service';
 import { normalizeTimelineClip } from '../services/timeline-export.service';
 import { rateLimit } from '../middleware/rate-limit.middleware';
-import { finalizeGenerationReservation, GenerationGateError, reserveGeneration } from '../services/free-tier-risk.service';
+import { finalizeGenerationReservation, GenerationGateError, reserveGeneration, refundUnacceptedCredits } from '../services/free-tier-risk.service';
 import { getRemoteVideoDuration } from '../services/media-probe.service';
 import { STORYBOARD_IMAGE_WORKFLOWS } from '../services/storyboard-media.service';
 import { suggestShotMotion } from '../services/storyboard-motion.service';
 import { analyzeAudio } from '../services/audio-analysis.service';
 import { appendStoryboardScene, StoryboardAppendConflictError } from '../services/append-storyboard-scene.service';
+import { generateScenePrompts, SCENE_PROMPT_CREDITS, validateScenePromptInputs } from '../services/scene-prompt-assist.service';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -340,12 +341,14 @@ router.post('/:id/storyboard-scenes/append', authMiddleware, requireScope('proje
   const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
   const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
   const duration = req.body?.duration_seconds == null ? null : Number(req.body.duration_seconds);
+  const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim() : undefined;
+  if (notes && notes.length > 2000) { res.status(400).json({ error: 'Scene notes are too long.' }); return; }
   if (!title || title.length > 160 || prompt.length > 8000 ||
       (duration !== null && (!Number.isInteger(duration) || duration < 1 || duration > 1800))) {
     res.status(400).json({ error: 'Invalid scene title, prompt or duration.' }); return;
   }
   try {
-    const scene = await appendStoryboardScene(prisma, { projectId: req.params.id, userId: user.id, title, prompt, durationSeconds: duration });
+    const scene = await appendStoryboardScene(prisma, { projectId: req.params.id, userId: user.id, title, prompt, durationSeconds: duration, notes });
     if (!scene) { res.status(404).json({ error: 'Project not found' }); return; }
     res.status(201).json(scene);
   } catch (error) {
@@ -409,6 +412,54 @@ router.post('/:id/storyboard-scenes', authMiddleware, requireScope('projects:wri
   } catch (error) {
     console.error('Upsert storyboard scene error:', error);
     res.status(500).json({ error: 'Failed saving storyboard scene' });
+  }
+});
+
+// Generate editable prompt suggestions. The caller explicitly accepts the displayed cost.
+router.post('/:id/scene-prompts', authMiddleware, requireScope('projects:write'), rateLimit('generation'), async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user;
+  if (!user) { res.status(401).json({ error: 'Unauthorized' }); return; }
+  if (req.body.confirm_credits !== SCENE_PROMPT_CREDITS) {
+    res.status(400).json({ error: 'Confirm the 1 credit cost before generating prompts.' }); return;
+  }
+  let scenes;
+  try {
+    scenes = validateScenePromptInputs(req.body.scenes);
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid scenes.' }); return;
+  }
+  const direction = typeof req.body.direction === 'string' ? req.body.direction.trim() : '';
+  if (direction.length > 2000) { res.status(400).json({ error: 'Visual direction is too long.' }); return; }
+  if (!process.env.OPENAI_API_KEY) { res.status(503).json({ error: 'AI prompt generation is currently unavailable.' }); return; }
+  try {
+    const project = await prisma.project.findFirst({ where: { id: req.params.id, userId: user.id }, select: { id: true } });
+    if (!project) { res.status(404).json({ error: 'Project not found' }); return; }
+    const reservation = await reserveGeneration({
+      user, req, workflow: 'scene-prompt-assist', model: 'openai/gpt-4o-mini',
+      prompt: scenes.map((scene) => scene.lyric || scene.prompt || '').join(' '),
+      credits: SCENE_PROMPT_CREDITS, variationCount: 1,
+    });
+    let results;
+    try {
+      results = await generateScenePrompts(scenes, direction);
+      await prisma.prediction.create({ data: {
+        userId: user.id, projectId: project.id, workflow: 'scene-prompt-assist', model: 'openai/gpt-4o-mini',
+        prompt: 'Music video scene prompt suggestions', inputParams: { sceneCount: scenes.length },
+        creditCost: SCENE_PROMPT_CREDITS, status: 'succeeded',
+      } });
+    } catch (error) {
+      await refundUnacceptedCredits(user.id, reservation.isFree, SCENE_PROMPT_CREDITS);
+      await finalizeGenerationReservation(reservation, 0);
+      throw error;
+    }
+    await finalizeGenerationReservation(reservation, SCENE_PROMPT_CREDITS);
+    res.status(200).json({ scenes: results, credits_charged: SCENE_PROMPT_CREDITS });
+  } catch (error) {
+    if (error instanceof GenerationGateError) {
+      res.status(error.status).json({ error: error.message, code: error.code, ...error.details }); return;
+    }
+    console.error('Scene prompt generation failed:', error);
+    res.status(502).json({ error: 'Could not generate prompts. Please try again.' });
   }
 });
 

@@ -15,9 +15,9 @@ test("Studio V2 fits mobile and exposes navigation and inspector controls", asyn
   await navigationButton.click();
   await expect(navigationButton).toHaveAttribute("aria-expanded", "true");
   const nav = page.getByRole("navigation", { name: "Studio V2 sections" });
-  await expect(nav.getByRole("link", { name: "Projects", exact: true })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Assets", exact: true })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Account", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Projects", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Assets", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Account", exact: true })).toBeVisible();
   await nav.getByRole("button", { name: "Workspace", exact: true }).click();
   await expect(navigationButton).toHaveAttribute("aria-expanded", "false");
 

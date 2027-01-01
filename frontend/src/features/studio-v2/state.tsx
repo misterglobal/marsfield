@@ -33,6 +33,7 @@ type StudioAction =
   | { type: "use-scene"; sceneId: EntityId; prompt: string }
   | { type: "clear-scene" }
   | { type: "select-asset"; assetId: EntityId | null }
+  | { type: "use-asset"; asset: Asset }
   | { type: "set-composer-draft"; value: string }
   | { type: "set-inspector-open"; open: boolean }
   | { type: "set-navigation-open"; open: boolean }
@@ -79,6 +80,8 @@ function studioReducer(state: StudioState, action: StudioAction): StudioState {
       return { ...state, selectedSceneId: action.sceneId, workspace: { ...state.workspace, composerDraft: action.prompt } };
     case "clear-scene":
       return { ...state, selectedSceneId: null };
+    case "use-asset":
+      return { ...state, assets: [action.asset, ...state.assets.filter((asset) => asset.id !== action.asset.id)], selectedAssetId: action.asset.id };
     case "select-asset":
       return { ...state, selectedAssetId: action.assetId };
     case "set-composer-draft":

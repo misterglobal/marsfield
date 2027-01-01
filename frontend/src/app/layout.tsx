@@ -3,8 +3,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useEffect, useCallback, createContext, useContext, type FormEvent } from "react";
+import { useState, useEffect, useCallback, type FormEvent } from "react";
 import { api, getDeviceId } from "@/lib/api";
+import { AuthContext, type UserInfo } from "@/lib/auth-context";
 import { SessionTimeout } from "@/components/SessionTimeout";
 import {
   SESSION_ACTIVITY_KEY,
@@ -14,35 +15,6 @@ import {
 } from "@/lib/session";
 import { Turnstile } from "@/components/Turnstile";
 import "./globals.css";
-
-interface UserInfo {
-  id: string;
-  email: string;
-  name: string | null;
-  plan?: string;
-  creditsUsed?: number;
-  creditsLimit?: number;
-}
-
-interface AuthContextType {
-  user: UserInfo | null;
-  token: string | null;
-  login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string, name?: string) => Promise<void>;
-  logout: () => void;
-}
-
-const AuthContext = createContext<AuthContextType>({
-  user: null,
-  token: null,
-  login: async () => {},
-  register: async () => {},
-  logout: () => {},
-});
-
-export function useAuth() {
-  return useContext(AuthContext);
-}
 
 export default function RootLayout({
   children,
@@ -232,23 +204,23 @@ export default function RootLayout({
   const menuItems = [
     { name: "YouTube Planner", href: "/youtube", icon: "YT" },
     { name: "AI Influencers", href: "/influencer", icon: "AI" },
-    { name: "Video Studio", href: "/", icon: "🎬" },
-    { name: "Projects", href: "/projects", icon: "🗂️" },
-    { name: "Asset Library", href: "/library", icon: "📁" },
-    { name: "Characters & Brands", href: "/kits", icon: "✨" },
-    { name: "Settings & API", href: "/settings", icon: "⚙️" },
+    { name: "Video Studio", href: "/studio-v2", icon: "🎬" },
+    { name: "Projects", href: "/studio-v2?view=overview", icon: "🗂️" },
+    { name: "Asset Library", href: "/studio-v2?view=assets", icon: "📁" },
+    { name: "Characters & Brands", href: "/studio-v2?view=characters", icon: "✨" },
+    { name: "Settings & API", href: "/studio-v2?view=account", icon: "⚙️" },
   ];
 
   return (
-    <AuthContext.Provider value={{ user, token, login: handleLogin, register: handleRegister, logout: handleLogout }}>
+    <AuthContext.Provider value={{ user, token, login: handleLogin, register: handleRegister, logout: handleLogout, openLogin: () => { setAuthMode("login"); setShowLogin(true); } }}>
       <html lang="en">
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
           <meta name="theme-color" content="#030303" />
         </head>
         <body>
-          {hasIndependentShell ? children : <>
           {user && token && <SessionTimeout onExpire={handleSessionExpired} />}
+          {hasIndependentShell ? children : <>
           {/* Persistent Sidebar */}
           <aside className="sidebar">
             <div className="sidebar-logo">
@@ -463,6 +435,7 @@ export default function RootLayout({
             </div>
           )}
 
+          </>}
           {/* Login Modal Overlay */}
           {showLogin && (
             <div
@@ -618,7 +591,6 @@ export default function RootLayout({
               </div>
             </div>
           )}
-          </>}
         </body>
       </html>
     </AuthContext.Provider>

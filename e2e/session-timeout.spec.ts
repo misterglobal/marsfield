@@ -8,7 +8,7 @@ test('warns before idle sign-out and lets the user continue', async ({ page }) =
   await page.goto('/');
   await expect(page.getByText('E2E User').first()).toBeVisible();
 
-  await page.clock.runFor(28 * 60 * 1000);
+  await page.clock.runFor(30 * 60 * 1000 - 10 * 1000);
   const warning = page.getByRole('alertdialog', { name: 'Your session is about to expire' });
   await expect(warning).toBeVisible();
 
@@ -16,9 +16,9 @@ test('warns before idle sign-out and lets the user continue', async ({ page }) =
   await expect(warning).toBeHidden();
   await expect(page.getByText('E2E User').first()).toBeVisible();
 
-  await page.clock.runFor(28 * 60 * 1000);
+  await page.clock.runFor(30 * 60 * 1000 - 10 * 1000);
   await expect(warning).toBeVisible();
-  await page.clock.runFor(2 * 60 * 1000);
+  await page.clock.runFor(10 * 1000);
 
   await expect(page.getByRole('heading', { name: 'Sign In to Marsfield' })).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Your session expired. Please sign in again.');

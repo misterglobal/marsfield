@@ -170,7 +170,11 @@ export const api = {
   updateScene: (id: string, sceneId: string, payload: { title: string; prompt: string; duration_seconds: number | null; notes?: string }) => request(`/projects/${encodeURIComponent(id)}/storyboard-scenes/${encodeURIComponent(sceneId)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteScene: (id: string, sceneId: string) => request(`/projects/${encodeURIComponent(id)}/storyboard-scenes/${encodeURIComponent(sceneId)}`, { method: 'DELETE' }),
   reorderScenes: (id: string, sceneIds: string[]) => request(`/projects/${encodeURIComponent(id)}/storyboard-reorder`, { method: 'POST', body: JSON.stringify({ scene_ids: sceneIds }) }),
-  appendStoryboardScene: (projectId: string, payload: { title: string; prompt: string; duration_seconds: number | null }) => request(`/projects/${encodeURIComponent(projectId)}/storyboard-scenes/append`, { method: 'POST', body: JSON.stringify(payload) }),
+  generateScenePrompts: (projectId: string, scenes: Array<{ key: string; lyric: string; prompt?: string; duration?: number }>, direction: string) =>
+    request(`/projects/${encodeURIComponent(projectId)}/scene-prompts`, {
+      method: 'POST', body: JSON.stringify({ scenes, direction, confirm_credits: 1 }),
+    }) as Promise<{ scenes: Array<{ key: string; prompt: string }>; credits_charged: number }>,
+  appendStoryboardScene: (projectId: string, payload: { title: string; prompt: string; duration_seconds: number | null; notes?: string }) => request(`/projects/${encodeURIComponent(projectId)}/storyboard-scenes/append`, { method: 'POST', body: JSON.stringify(payload) }),
   saveStoryboardScene: (projectId: string, payload: any) => request(`/projects/${projectId}/storyboard-scenes`, {
     method: 'POST',
     body: JSON.stringify(payload),

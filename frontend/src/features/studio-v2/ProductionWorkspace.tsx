@@ -1,14 +1,14 @@
 'use client';
 
+import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { AudioTimeline, type AudioAnalysis } from '@/components/AudioTimeline';
-import { parseLyricCues, type LyricCue } from '@/lib/lyric-cues';
+import { LyricShotPlanner } from './LyricShotPlanner';
 import styles from './production.module.css';
 
 type Media = { id: string; url: string; type: string; storageObjectId?: string | null; thumbnailUrl?: string | null; prediction?: { prompt?: string | null } | null };
 type Clip = { key: string; assetId: string; start: number; end: number; duration: number };
-type Project = { scenes: Array<{ index: number }> };
 
 function videoDuration(url: string): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -27,17 +27,14 @@ function videoDuration(url: string): Promise<number> {
   });
 }
 
-export function ProductionWorkspace({ projectId, userId, view, active: isActive, onStoryboard, onEditor }: {
-  projectId: string; userId: string; view: 'music' | 'editor'; active: boolean; onStoryboard: () => void; onEditor: () => void;
+export function ProductionWorkspace({ projectId, userId, view, active: isActive, onStoryboard, onCreditsChanged }: {
+  projectId: string; userId: string; view: 'music' | 'editor'; active: boolean; onStoryboard: () => void; onCreditsChanged: () => void;
 }) {
   const [audio, setAudio] = useState<Media[]>([]);
   const [videos, setVideos] = useState<Media[]>([]);
   const [songId, setSongId] = useState('');
   const [analysis, setAnalysis] = useState<AudioAnalysis | null>(null);
   const [clips, setClips] = useState<Clip[]>([]);
-  const [lyrics, setLyrics] = useState('');
-  const [direction, setDirection] = useState('');
-  const [cues, setCues] = useState<LyricCue[]>([]);
   const [title, setTitle] = useState('Music video');
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
@@ -77,7 +74,6 @@ export function ProductionWorkspace({ projectId, userId, view, active: isActive,
     if (id === songId) return;
     setSongId(id);
     setAnalysis(null);
-    setCues([]);
     setBusy((current) => id ? 'analysis' : current === 'analysis' ? '' : current);
   }
 
@@ -167,49 +163,26 @@ export function ProductionWorkspace({ projectId, userId, view, active: isActive,
     } catch (error) { if (alive.current) setMessage(error instanceof Error ? error.message : 'Export failed.'); }
     finally { if (alive.current) setBusy(''); }
   }
-  async function appendScenes() {
-    if (!cues.length || busy) return;
-    setBusy('scenes'); let count = 0;
-    try {
-      const project: Project = await api.getProject(projectId);
-      const start = Math.max(-1, ...project.scenes.map((scene) => scene.index)) + 1;
-      for (const cue of cues) {
-        await api.saveStoryboardScene(projectId, { index: start + count, title: `Music shot ${start + count + 1}`,
-          prompt: `${direction.trim() || 'Cinematic music video performance shot'}. Visual interpretation of lyric: ${cue.lyric}. Preserve character identity and wardrobe.`,
-          notes: `Soundtrack cue at ${cue.time.toFixed(2)}s. Lyric: ${cue.lyric}`, duration_seconds: cue.duration });
-        count++;
-      }
-      setMessage(`Created ${count} scenes. Open Storyboard to generate them.`);
-    } catch (error) { setMessage(`${count} scenes created. ${error instanceof Error ? error.message : 'Could not create remaining scenes.'}`); }
-    finally { setCues([]); setBusy(''); }
-  }
-
   const song = audio.find((item) => item.id === songId);
   const total = clips.reduce((sum, clip) => sum + Math.max(0, clip.end - clip.start), 0);
-  return <section className={styles.production} aria-label={view === 'music' ? 'Music Video' : 'Video editor'}>
-    <header><span>Production tools</span><h2>{view === 'music' ? 'Music Video Studio' : 'Video Editor'}</h2></header>
+  if (view === 'music') return <LyricShotPlanner projectId={projectId} onStoryboard={onStoryboard} onCreditsChanged={onCreditsChanged} />;
+
+  return <section className={styles.production} aria-label="Video editor">
+    <header><span>Creative work</span><h2>Video Editor</h2></header>
     <div className={styles.panel}>
       <h3>Soundtrack</h3>
-      <label>Library track<select value={songId} onChange={(event) => changeSong(event.target.value)}><option value="">No soundtrack</option>
+      <p>Optionally choose a song to align cuts to its beats and include it in your exported video.</p>
+      <label>Library track<select value={songId} disabled={Boolean(busy)} onChange={(event) => changeSong(event.target.value)}><option value="">No soundtrack</option>
         {audio.map((item) => <option key={item.id} value={item.id}>{item.prediction?.prompt || `Audio ${item.id.slice(0, 8)}`}</option>)}</select></label>
       <label>Upload audio<input type="file" accept="audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/aac,audio/x-m4a" disabled={Boolean(busy)} onChange={(event) => { void uploadSong(event.target.files?.[0]); event.target.value = ''; }} /></label>
       {busy === 'analysis' && <p role="status">Analyzing audio...</p>}
       {song && analysis && <AudioTimeline key={song.id} url={song.url} analysis={analysis} />}
       {song && !analysis && busy !== 'analysis' && <audio controls src={song.url} />}
     </div>
-    {view === 'music' ? <div className={styles.panel}>
-      <h3>Plan shots from lyrics</h3>
-      <label>Visual direction<textarea value={direction} onChange={(event) => setDirection(event.target.value)} placeholder="Location, wardrobe, camera and lighting" /></label>
-      <label>Timestamped lyrics<textarea rows={6} value={lyrics} onChange={(event) => { setLyrics(event.target.value); setCues([]); }} placeholder={'0:00 | Opening line\n0:05 | Next line'} /></label>
-      <button type="button" disabled={!analysis || Boolean(busy)} onClick={() => { try { setCues(parseLyricCues(lyrics, analysis!.duration)); setMessage(''); } catch (error) { setCues([]); setMessage(error instanceof Error ? error.message : 'Invalid cues.'); } }}>Preview scenes</button>
-      {cues.map((cue) => <p key={cue.time}>{cue.time.toFixed(2)}s · {cue.duration}s shot · {cue.lyric}</p>)}
-      {cues.length > 0 && <button type="button" disabled={Boolean(busy)} onClick={() => void appendScenes()}>Append storyboard scenes</button>}
-      <button type="button" onClick={onStoryboard}>Open storyboard</button>
-      <button type="button" onClick={onEditor}>Open editor</button>
-    </div> : <div className={styles.panel}>
+    <div className={styles.panel}>
       <h3>Project clips</h3>
       {videos.length ? <div className={styles.mediaGrid}>{videos.map((asset) => <button type="button" key={asset.id} onClick={() => void addClip(asset)}>
-        {asset.thumbnailUrl && <img src={asset.thumbnailUrl} alt="" />}<span>Add {asset.prediction?.prompt?.slice(0, 36) || asset.id.slice(0, 8)}</span>
+        {asset.thumbnailUrl && <Image src={asset.thumbnailUrl} alt="" width={160} height={90} unoptimized />}<span>Add {asset.prediction?.prompt?.slice(0, 36) || asset.id.slice(0, 8)}</span>
       </button>)}</div> : <p>No project videos yet. Generate shots in Storyboard, then reopen Editor.</p>}
       <h3>Timeline · {total.toFixed(2)}s</h3>
       <div className={styles.strip}>{clips.map((clip, i) => <button key={clip.key} type="button" style={{ flexGrow: Math.max(0.1, clip.end - clip.start) }} onClick={() => { setSplitKey(clip.key); setSplitAt(String(Number(((clip.start + clip.end) / 2).toFixed(2)))); }}> {i + 1} · {(clip.end - clip.start).toFixed(1)}s</button>)}</div>
@@ -233,7 +206,7 @@ export function ProductionWorkspace({ projectId, userId, view, active: isActive,
         <button type="button" disabled={!clips.length || Boolean(busy)} onClick={() => void exportVideo()}>Export MP4</button>
       </div>
       {result && <video controls src={result} />}
-    </div>}
+    </div>
     {message && <p role="status">{message}</p>}
   </section>;
 }
