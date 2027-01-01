@@ -35,6 +35,7 @@ test("restores project, asset context, and composer draft", async ({ page }) => 
   await page.getByRole("button", { name: project.name }).click();
   await expect(page.getByRole("heading", { name: project.name, level: 1 })).toBeVisible();
   await page.getByRole("button", { name: "Orange campaign reference" }).click();
+  await page.getByRole("button", { name: "Open contextual inspector" }).click();
   await expect(page.getByRole("complementary", { name: "Contextual inspector" }).getByText("Ready")).toBeVisible();
   await page.getByLabel("What do you want to create?").fill("Keep this creative draft");
 
@@ -89,5 +90,6 @@ test("does not allow non-image assets to become generation references", async ({
 
   await expect(page.getByRole("button", { name: "Campaign motion reference" })).toBeDisabled();
   await expect(page.getByRole("form", { name: "Universal composer" })).toContainText("No references attached");
+  await page.getByRole("button", { name: "Open contextual inspector" }).click();
   await expect(page.getByRole("complementary", { name: "Contextual inspector" }).getByText("project", { exact: true })).toBeVisible();
 });
