@@ -195,6 +195,7 @@ export default function StudioPage() {
   const isSocialResize = workflow === 'social-resize';
   const isPrunaAvatar = workflow === 'lip-sync' && model === 'prunaai/p-video-avatar';
   const isNanoBanana = activeModelDefinition?.family === 'nano-banana';
+  const isKlingImage = model === 'kwaivgi/kling-v4-image';
   const isRecraft = activeModelDefinition?.family === 'recraft';
   const isGrokImagineVideo = activeModelDefinition?.family === 'grok-video';
   const supportsCinematicControls = activeModelDefinition?.supportsCinematic === true;
@@ -330,6 +331,7 @@ export default function StudioPage() {
       }
       return Math.max(1, Math.ceil(seconds * (upscaleFactor === '4' ? 0.829 : upscaleFactor === '3' ? 0.6 : 0.4) * 31.25));
     }
+    if (isKlingImage) return 3;
     if (model === 'google/nano-banana-pro') return imageResolution === '4K' ? 6 : 3;
     if (model === 'google/nano-banana-2') return imageResolution === '4K' ? 2 : 1;
     if (workflow === 'text-to-image') return 1;
@@ -347,7 +349,7 @@ export default function StudioPage() {
   };
 
   const baseCredits = getBaseCredits();
-  const variationUnitCredits = model === 'google/nano-banana-pro' ? baseCredits : Math.ceil(baseCredits * 0.75);
+  const variationUnitCredits = model === 'google/nano-banana-pro' || isKlingImage ? baseCredits : Math.ceil(baseCredits * 0.75);
   const totalCredits = baseCredits + Math.max(0, variations - 1) * variationUnitCredits;
   const displayedCredits = isVideoEnhance || isImageUpscale || isVideoCaption || isSocialResize ? enhancementQuote : totalCredits;
   const dynamicControlValues: Partial<Record<ControlKey, string | number | boolean>> = {
@@ -983,7 +985,7 @@ export default function StudioPage() {
       };
 
       if (workflow === 'text-to-image') {
-        generatePayload.params.resolution = isNanoBanana ? imageResolution : undefined;
+        generatePayload.params.resolution = isNanoBanana ? imageResolution : isKlingImage ? '2k' : undefined;
         generatePayload.params.output_format = isNanoBanana ? imageOutputFormat : undefined;
         generatePayload.params.style = isRecraft ? recraftStyle : undefined;
         generatePayload.params.reference_image_ids = isNanoBanana ? referenceImages.map((file) => file.id) : undefined;
@@ -1798,6 +1800,7 @@ export default function StudioPage() {
               } else if (workflow === 'image-to-video') {
                 setAspectRatio('16:9');
               }
+              if (nextModel === 'kwaivgi/kling-v4-image' || isKlingImage) setAspectRatio('1:1');
               if (nextModel === 'google/nano-banana-pro') setImageResolution('2K');
               if (nextModel === 'google/nano-banana-2') setImageResolution('1K');
               if (nextModel === 'prunaai/p-video-avatar') setResolution('720p');
@@ -1835,12 +1838,14 @@ export default function StudioPage() {
           </>
         )}
 
-        {workflow === 'text-to-image' && (isNanoBanana || isRecraft) && (
+        {workflow === 'text-to-image' && (isNanoBanana || isRecraft || isKlingImage) && (
           <>
             <div>
               <label className="form-label">Aspect Ratio</label>
               <select className="form-select" value={aspectRatio} onChange={(e) => setAspectRatio(e.target.value)}>
-                {(isRecraft
+                {(isKlingImage
+                  ? ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']
+                  : isRecraft
                   ? ['1:1', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16', '4:5', '5:4']
                   : ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']
                 ).map((ratio) => <option key={ratio} value={ratio}>{ratio}</option>)}

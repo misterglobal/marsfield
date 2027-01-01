@@ -7,6 +7,7 @@ import { useAuth } from "@/app/layout";
 import { ProjectStoryboard } from "./ProjectStoryboard";
 import { StudioCredits } from "./StudioCredits";
 import { generateImage, type ImageModel } from "./generation-service";
+import { getSelectedImageReferenceId } from "./image-reference";
 import { EmptyState, IconButton, SegmentedControl, StudioRegion } from "./StudioPrimitives";
 import { StudioProvider, useStudio } from "./state";
 import type { WorkspaceView } from "./types";
@@ -99,6 +100,7 @@ function StudioComposer({ onGenerationSubmitted, model, setModel }: {
   const { state, dispatch } = useStudio();
   const [aspectRatio, setAspectRatio] = useState('1:1');
   const [klingResolution, setKlingResolution] = useState<'2k' | '4k' | '8k'>('2k');
+  const referenceStorageObjectId = getSelectedImageReferenceId(state.assets, state.selectedAssetId);
   const abortController = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   const activeUserId = useRef(state.activeUserId);
@@ -122,7 +124,7 @@ function StudioComposer({ onGenerationSubmitted, model, setModel }: {
           model, aspectRatio, klingResolution,
           projectId: state.selectedProjectId ?? undefined,
           storyboardSceneId: state.selectedSceneId ?? undefined,
-          referenceStorageObjectId: state.assets.find((asset) => asset.id === state.selectedAssetId && asset.kind === "image")?.storageObjectId,
+          referenceStorageObjectId,
         },
         {
           signal: abortController.current.signal,
@@ -156,7 +158,7 @@ function StudioComposer({ onGenerationSubmitted, model, setModel }: {
         {model === 'kwaivgi/kling-v4-image' && <label>Resolution <select value={klingResolution} onChange={(event) => setKlingResolution(event.target.value as '2k' | '4k' | '8k')}>
           <option value="2k">2K</option><option value="4k">4K</option><option value="8k">8K</option>
         </select></label>}
-        {model === 'kwaivgi/kling-v4-image' && <small>Estimated {(klingResolution === '8k' ? 12 : klingResolution === '4k' ? 6 : 3) + (state.assets.some((asset) => asset.id === state.selectedAssetId && asset.kind === 'image') ? 1 : 0)} credits</small>}
+        {model === 'kwaivgi/kling-v4-image' && <small>Estimated {(klingResolution === '8k' ? 12 : klingResolution === '4k' ? 6 : 3) + (referenceStorageObjectId ? 1 : 0)} credits</small>}
       </div>
       <div className={styles.composerInput}>
         <textarea
@@ -180,7 +182,7 @@ function StudioComposer({ onGenerationSubmitted, model, setModel }: {
         )}
       </div>
       <div className={styles.composerMeta}>
-        <span>{state.assets.some((asset) => asset.id === state.selectedAssetId && asset.kind === "image" && asset.storageObjectId) ? "1 image reference attached" : "No references attached"}</span>
+        <span>{referenceStorageObjectId ? "1 image reference attached" : "No references attached"}</span>
         {state.selectedSceneId && <button type="button" className={styles.cancelButton} onClick={() => dispatch({ type: "clear-scene" })}>Detach storyboard shot</button>}
         <span>Image generation · {activeJob ? `${activeJob.credits.charged} credits charged` : "existing Marsfield API"}</span>
       </div>
