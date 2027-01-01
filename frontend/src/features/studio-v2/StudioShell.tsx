@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/app/layout";
 import { ProjectStoryboard } from "./ProjectStoryboard";
 import { StudioCredits } from "./StudioCredits";
-import { generateImage } from "./generation-service";
+import { generateImage, type ImageModel } from "./generation-service";
 import { EmptyState, IconButton, SegmentedControl, StudioRegion } from "./StudioPrimitives";
 import { StudioProvider, useStudio } from "./state";
 import type { WorkspaceView } from "./types";
@@ -93,8 +93,12 @@ function StudioInspector() {
   );
 }
 
-function StudioComposer({ onGenerationSubmitted }: { onGenerationSubmitted: () => void }) {
+function StudioComposer({ onGenerationSubmitted, model, setModel }: {
+  onGenerationSubmitted: () => void; model: ImageModel; setModel: (model: ImageModel) => void;
+}) {
   const { state, dispatch } = useStudio();
+  const [aspectRatio, setAspectRatio] = useState('1:1');
+  const [klingResolution, setKlingResolution] = useState<'2k' | '4k' | '8k'>('2k');
   const abortController = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   const activeUserId = useRef(state.activeUserId);
@@ -115,6 +119,7 @@ function StudioComposer({ onGenerationSubmitted }: { onGenerationSubmitted: () =
       await generateImage(
         {
           prompt: state.workspace.composerDraft,
+          model, aspectRatio, klingResolution,
           projectId: state.selectedProjectId ?? undefined,
           storyboardSceneId: state.selectedSceneId ?? undefined,
           referenceStorageObjectId: state.assets.find((asset) => asset.id === state.selectedAssetId && asset.kind === "image")?.storageObjectId,
@@ -140,6 +145,19 @@ function StudioComposer({ onGenerationSubmitted }: { onGenerationSubmitted: () =
       void submitGeneration();
     }}>
       <label htmlFor="studio-v2-prompt">What do you want to create?</label>
+      <div className={styles.shotActions}>
+        <label>Image model <select value={model} onChange={(event) => setModel(event.target.value as ImageModel)}>
+          <option value="google/nano-banana-2">Nano Banana 2</option>
+          <option value="kwaivgi/kling-v4-image">Kling Image 4.0</option>
+        </select></label>
+        <label>Aspect ratio <select value={aspectRatio} onChange={(event) => setAspectRatio(event.target.value)}>
+          {['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'].map((ratio) => <option key={ratio}>{ratio}</option>)}
+        </select></label>
+        {model === 'kwaivgi/kling-v4-image' && <label>Resolution <select value={klingResolution} onChange={(event) => setKlingResolution(event.target.value as '2k' | '4k' | '8k')}>
+          <option value="2k">2K</option><option value="4k">4K</option><option value="8k">8K</option>
+        </select></label>}
+        {model === 'kwaivgi/kling-v4-image' && <small>Estimated {(klingResolution === '8k' ? 12 : klingResolution === '4k' ? 6 : 3) + (state.assets.some((asset) => asset.id === state.selectedAssetId && asset.kind === 'image') ? 1 : 0)} credits</small>}
+      </div>
       <div className={styles.composerInput}>
         <textarea
           id="studio-v2-prompt"
@@ -176,6 +194,14 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
   const [showStoryboard, setShowStoryboard] = useState(Boolean(openStoryboard));
   const { state, selectedProject, dispatch } = useStudio();
   const activeJob = state.jobs[0];
+  const [model, setModel] = useState<ImageModel>('google/nano-banana-2');
+  const alternativeModel: ImageModel = activeJob?.provider?.model === 'kwaivgi/kling-v4-image'
+    ? 'google/nano-banana-2' : 'kwaivgi/kling-v4-image';
+  const selectAlternative = () => {
+    setModel(alternativeModel);
+    if (activeJob) dispatch({ type: "set-composer-draft", value: activeJob.prompt });
+    requestAnimationFrame(() => document.getElementById("studio-v2-prompt")?.focus());
+  };
 
   return (
     <div className={styles.workspace} role="region" aria-label="Studio V2 workspace">
@@ -237,6 +263,11 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
             {activeJob.error && (
               <p>{activeJob.error.retryable ? "You can try this request again." : "Review your account or request before trying again."}</p>
             )}
+            {activeJob.status === "failed" && (
+              <button type="button" className={styles.storyboardToggle} onClick={selectAlternative}>
+                Use {alternativeModel === 'kwaivgi/kling-v4-image' ? 'Kling Image 4.0' : 'Nano Banana 2'}
+              </button>
+            )}
             {activeJob.results[0] && (
               <Image
                 className={styles.generatedImage}
@@ -278,7 +309,7 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
           />
         )}
       </StudioRegion>
-      {(!projectId || selectedProject) && <StudioComposer onGenerationSubmitted={onGenerationSubmitted} />}
+      {(!projectId || selectedProject) && <StudioComposer onGenerationSubmitted={onGenerationSubmitted} model={model} setModel={setModel} />}
     </div>
   );
 }

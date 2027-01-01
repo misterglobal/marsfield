@@ -605,6 +605,14 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
                 : {}),
             };
           }
+        } else if (model === 'kwaivgi/kling-v4-image') {
+          const resolution = params?.resolution || '2k';
+          const aspect = params?.aspect_ratio || 'auto';
+          if (!['2k', '4k', '8k'].includes(resolution)) throw new Error('Invalid Kling image resolution');
+          if (!['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'].includes(aspect)) throw new Error('Invalid Kling image aspect ratio');
+          const references = params?.reference_image_ids
+            ? await resolveOwnedStorageObjects(user.id, params.reference_image_ids, 10, 'image/', 'Kling image references') : [];
+          predictionInput = { prompt: prompt.trim(), resolution, aspect_ratio: aspect, result_type: 'single', num_images: 1, reference_images: references };
         } else if (model === 'recraft-ai/recraft-v3') {
           const validAspectRatios = ['1:1', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16', '1:2', '2:1', '7:5', '5:7', '4:5', '5:4', '3:5', '5:3'];
           const validStyles = ['any', 'realistic_image', 'digital_illustration', 'vector_illustration'];
@@ -805,7 +813,7 @@ router.post('/generate', authMiddleware, requireScope('generation:write'), rateL
             ? (predictionInput.seed as number) + variationIndex
             : predictionInput.seed,
         };
-        const variationCreditCost = variationIndex === 0 || model === 'google/nano-banana-pro'
+        const variationCreditCost = variationIndex === 0 || model === 'google/nano-banana-pro' || model === 'kwaivgi/kling-v4-image'
           ? billingQuote.baseCredits
           : Math.ceil(billingQuote.baseCredits * 0.75);
         const repPrediction = await replicateService.createPrediction(model, variantInput, webhookUrl);

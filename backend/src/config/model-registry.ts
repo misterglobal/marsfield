@@ -21,6 +21,7 @@ export const MODEL_REGISTRY: readonly BackendModelDefinition[] = [
   { id: 'black-forest-labs/flux-schnell', workflow: 'text-to-image', family: 'general', output: 'image' },
   { id: 'stability-ai/stable-diffusion-3', workflow: 'text-to-image', family: 'general', output: 'image' },
   { id: 'google/nano-banana-2', workflow: 'text-to-image', family: 'nano-banana', output: 'image' },
+  { id: 'kwaivgi/kling-v4-image', workflow: 'text-to-image', family: 'general', output: 'image' },
   { id: 'google/nano-banana-pro', workflow: 'text-to-image', family: 'nano-banana', output: 'image' },
   { id: 'recraft-ai/recraft-v3', workflow: 'text-to-image', family: 'recraft', output: 'image' },
   { id: 'bytedance/seedance-2.0', workflow: 'multimodal-video', family: 'seedance', output: 'video' },

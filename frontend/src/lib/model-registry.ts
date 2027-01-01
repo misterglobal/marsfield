@@ -42,6 +42,7 @@ export const MODEL_REGISTRY: readonly ModelDefinition[] = [
   { id: 'black-forest-labs/flux-schnell', name: 'Flux Schnell', workflow: 'text-to-image', family: 'general', speed: 'Speed', output: 'image', supportsCinematic: true },
   { id: 'stability-ai/stable-diffusion-3', name: 'Stable Diffusion 3', workflow: 'text-to-image', family: 'general', speed: 'Accurate', output: 'image', supportsCinematic: true },
   { id: 'google/nano-banana-2', name: 'Nano Banana 2', workflow: 'text-to-image', family: 'nano-banana', speed: 'Fast + Editing', output: 'image', supportsCinematic: true },
+  { id: 'kwaivgi/kling-v4-image', name: 'Kling Image 4.0', workflow: 'text-to-image', family: 'general', speed: 'Image + References', output: 'image', supportsCinematic: true },
   { id: 'google/nano-banana-pro', name: 'Nano Banana Pro', workflow: 'text-to-image', family: 'nano-banana', speed: 'Premium Quality', output: 'image', supportsCinematic: true },
   { id: 'recraft-ai/recraft-v3', name: 'Recraft V3', workflow: 'text-to-image', family: 'recraft', speed: 'Design + Typography', output: 'image', supportsCinematic: true },
   { id: 'bytedance/seedance-2.0', name: 'Seedance 2.0', workflow: 'multimodal-video', family: 'seedance', speed: 'Best Quality', output: 'video', supportsCinematic: true },
