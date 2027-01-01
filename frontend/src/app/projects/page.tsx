@@ -99,26 +99,21 @@ export default function ProjectsPage() {
   const [timelineResultUrl, setTimelineResultUrl] = useState('');
   const [timelineResultAssetId, setTimelineResultAssetId] = useState('');
   const [planning, setPlanning] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const loadProjects = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    setError('');
-    try {
-      const data = await api.getProjects();
+  const loadProjects = useCallback(() => {
+    if (!token) return Promise.resolve();
+    return api.getProjects().then(async (data: ProjectSummary[]) => {
       setProjects(data);
       if (!selectedProject) {
         const requestedId = new URLSearchParams(window.location.search).get('project_id');
         const projectId = requestedId || data[0]?.id;
         if (projectId) setSelectedProject(await api.getProject(projectId));
       }
-    } catch (err: any) {
-      setError(err.message || 'Failed to load projects');
-    } finally {
-      setLoading(false);
-    }
+    }).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : 'Failed to load projects');
+    }).finally(() => setLoading(false));
   }, [token, selectedProject]);
 
   useEffect(() => {
@@ -138,17 +133,31 @@ export default function ProjectsPage() {
 
   useEffect(() => {
     let active = true;
-    setAnalysis(null);
-    setAnalyzing(false);
     if (!selectedProject?.id || !soundtrackId) return;
-    setAnalyzing(true);
     void api.analyzeTimelineAudio(selectedProject.id, soundtrackId).then((result: AudioAnalysis) => {
       if (active) setAnalysis(result);
     }).catch((err: Error) => {
-      if (active) setError(err.message || 'Audio analysis failed');
+      if (active) setError(err instanceof Error && err.message ? err.message : 'Audio analysis failed');
     }).finally(() => { if (active) setAnalyzing(false); });
     return () => { active = false; };
   }, [selectedProject?.id, soundtrackId]);
+
+  const changeSoundtrack = (id: string) => {
+    if (id === soundtrackId) return;
+    setSoundtrackId(id);
+    setAnalysis(null);
+    setAnalyzing(Boolean(id && selectedProject?.id));
+  };
+
+  const resetTimeline = () => {
+    setTimelineAssets([]);
+    setTimelineClips([]);
+    setTimelineResultUrl('');
+    setTimelineResultAssetId('');
+    setSoundtrackId('');
+    setAnalysis(null);
+    setAnalyzing(false);
+  };
 
   const createProject = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -159,42 +168,35 @@ export default function ProjectsPage() {
       setName('');
       setDescription('');
       setProjects((current) => [project, ...current]);
-      setSelectedProject(await api.getProject(project.id));
-    } catch (err: any) {
-      setError(err.message || 'Failed to create project');
+      const detail = await api.getProject(project.id);
+      resetTimeline();
+      setSelectedProject(detail);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Failed to create project');
     }
   };
 
   const selectProject = async (projectId: string) => {
     setError('');
     try {
-      setSelectedProject(await api.getProject(projectId));
-    } catch (err: any) {
-      setError(err.message || 'Failed to load project');
+      const detail = await api.getProject(projectId);
+      if (projectId !== selectedProject?.id) resetTimeline();
+      setSelectedProject(detail);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Failed to load project');
     }
   };
 
-  const loadTimelineAssets = useCallback(async (projectId: string) => {
-    try {
-      const assets = await api.getAssets(projectId);
-      setTimelineAssets(assets.filter((asset: TimelineAsset) => asset.type === 'video' && asset.storageObjectId));
-    } catch (err: any) {
-      setError(err.message || 'Failed to load project video assets');
-    }
+  const loadTimelineAssets = useCallback((projectId: string) => {
+    return api.getAssets(projectId).then((assets: TimelineAsset[]) => {
+      setTimelineAssets(assets.filter((asset) => asset.type === 'video' && asset.storageObjectId));
+    }).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : 'Failed to load project video assets');
+    });
   }, []);
 
   useEffect(() => {
-    if (!token || !selectedProject) {
-      setTimelineAssets([]);
-      setTimelineClips([]);
-      setTimelineResultAssetId('');
-      return;
-    }
-    void loadTimelineAssets(selectedProject.id);
-    setTimelineClips([]);
-    setSoundtrackId('');
-    setTimelineResultUrl('');
-    setTimelineResultAssetId('');
+    if (token && selectedProject?.id) void loadTimelineAssets(selectedProject.id);
   }, [token, selectedProject?.id, loadTimelineAssets]);
 
   const addTimelineClip = (asset: TimelineAsset) => {
@@ -300,7 +302,7 @@ export default function ProjectsPage() {
       if (!Array.isArray(draft.clips) || draft.clips.length > 20 || draft.clips.some((clip) =>
         typeof clip.assetId !== 'string' || typeof clip.label !== 'string' || !Number.isFinite(clip.startSeconds) || typeof clip.endSeconds !== 'string')) throw new Error();
       setTimelineClips(draft.clips);
-      setSoundtrackId(typeof draft.soundtrackId === 'string' ? draft.soundtrackId : '');
+      changeSoundtrack(typeof draft.soundtrackId === 'string' ? draft.soundtrackId : '');
       setTimelineTitle(typeof draft.title === 'string' ? draft.title : 'Timeline export');
       setDraftMessage('Draft restored.');
     } catch { setError('Could not restore the browser draft.'); }
@@ -324,7 +326,7 @@ export default function ProjectsPage() {
       const assets: TimelineAsset[] = await api.getAssets();
       setSoundtracks(assets.filter((asset) => asset.type === 'audio' && asset.storageObjectId));
       setAudioNames((current) => ({ ...current, [result.asset_id]: file.name }));
-      setSoundtrackId(result.asset_id);
+      changeSoundtrack(result.asset_id);
     } catch (err) { setError(err instanceof Error ? err.message : 'Soundtrack upload failed'); }
     finally { setUploadProgress(null); }
   };
@@ -393,8 +395,8 @@ export default function ProjectsPage() {
       setSelectedProject(await api.getProject(selectedProject.id));
       await loadTimelineAssets(selectedProject.id);
       await loadProjects();
-    } catch (err: any) {
-      setError(err.message || 'Failed exporting timeline');
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Failed exporting timeline');
     } finally {
       setTimelineExporting(false);
     }
@@ -419,8 +421,8 @@ export default function ProjectsPage() {
       setEditingSceneIndex(null);
       setSelectedProject(await api.getProject(selectedProject.id));
       await loadProjects();
-    } catch (err: any) {
-      setError(err.message || 'Failed to save storyboard scene');
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Failed to save storyboard scene');
     }
   };
 
@@ -444,8 +446,8 @@ export default function ProjectsPage() {
       });
       setSelectedProject(await api.getProject(selectedProject.id));
       await loadProjects();
-    } catch (err: any) {
-      setError(err.message || 'Failed to create storyboard plan');
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Failed to create storyboard plan');
     } finally {
       setPlanning(false);
     }
@@ -525,7 +527,7 @@ export default function ProjectsPage() {
               </div>
               <label style={{ display: 'grid', gap: '0.4rem' }}>
                 Soundtrack
-                <select className="form-input" value={soundtrackId} onChange={(event) => setSoundtrackId(event.target.value)}>
+                <select className="form-input" value={soundtrackId} onChange={(event) => changeSoundtrack(event.target.value)}>
                   <option value="">No soundtrack</option>
                   {soundtracks.map((asset) => <option key={asset.id} value={asset.id}>{audioNames[asset.id] || asset.prediction?.prompt || `Audio ${asset.id.slice(0, 8)}`}</option>)}
                 </select>
@@ -596,7 +598,7 @@ export default function ProjectsPage() {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                 {timelineClips.map((clip, index) => (
-                  <div key={`${clip.assetId}-${index}`} className="timeline-clip-row" style={{ display: 'grid', gridTemplateColumns: '44px 1fr 110px 110px minmax(170px, auto)', gap: '0.65rem', alignItems: 'center', padding: '0.75rem', border: '1px solid var(--panel-border)', borderRadius: '12px' }}>
+                  <div key={`${clip.assetId}-${index}`} className="timeline-clip-row" style={{ display: 'grid', gridTemplateColumns: '44px minmax(100px, 1fr) 110px 110px minmax(170px, auto)', gap: '0.65rem', alignItems: 'center', padding: '0.75rem', border: '1px solid var(--panel-border)', borderRadius: '12px' }}>
                     <strong>{index + 1}</strong>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{clip.label}</span>
                     <input className="form-input" aria-label={`Clip ${index + 1} start`} type="number" min={0} step={0.1} value={clip.startSeconds} onChange={(event) => updateTimelineClip(index, { startSeconds: Number(event.target.value) })} />

@@ -17,7 +17,7 @@ import styles from "./studio-v2.module.css";
 
 type ProductionView = 'workspace' | 'overview' | 'storyboard' | 'music' | 'editor';
 
-function StudioNavigation({ onProjects }: { onProjects: () => void }) {
+function StudioNavigation({ onWorkspace }: { onWorkspace: () => void }) {
   const { state, dispatch } = useStudio();
   const closeNavigation = () => dispatch({ type: "set-navigation-open", open: false });
 
@@ -35,8 +35,8 @@ function StudioNavigation({ onProjects }: { onProjects: () => void }) {
         </div>
       </div>
       <nav aria-label="Studio V2 sections">
-        <button type="button" className={styles.navActive} aria-current="page" onClick={closeNavigation}>Workspace</button>
-        <button type="button" onClick={() => { onProjects(); closeNavigation(); }}>Projects</button>
+        <button type="button" className={styles.navActive} aria-current="page" onClick={() => { onWorkspace(); closeNavigation(); }}>Workspace</button>
+        <Link href={state.selectedProjectId ? `/projects?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/projects"}>Projects</Link>
         <Link href="/library">Assets</Link>
         <Link href={state.selectedProjectId ? `/characters?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/characters"}>Characters &amp; Looks</Link>
         <Link href={state.selectedProjectId ? `/transform?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/transform"}>Video Transform</Link>
@@ -277,6 +277,7 @@ function StudioWorkspace({ view, setView, projectId, creditRevision, onGeneratio
                 {([['overview', 'Project Workspace'], ...(selectedProject ? [['workspace', 'Generate'], ['storyboard', 'Storyboard'], ['music', 'Music Video'], ['editor', 'Editor']] as const : [])] as const).map(([key, label]) =>
                   <button key={key} type="button" className={styles.storyboardToggle} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}
               </div>
+              {inStoryboard && selectedProject && <Link href={`/projects${projectQuery}`}>Open scene editor</Link>}
               <Link href={`/characters${projectQuery}`}>Cast &amp; wardrobe</Link>
               <Link href={`/transform${projectQuery}`}>Transform a clip</Link>
             </div>
@@ -389,12 +390,12 @@ function StudioFrame(props: { initialView?: ProductionView; projectId?: string }
     else url.searchParams.delete('project_id');
     if (view === 'workspace') url.searchParams.delete('view');
     else url.searchParams.set('view', view);
-    window.history.replaceState(window.history.state, '', url);
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
   }, [state.restored, state.projectsLoading, state.selectedProjectId, view]);
   const refreshCredits = useCallback(() => setCreditRevision((revision) => revision + 1), []);
   return (
     <div className={styles.studioV2} data-testid="studio-v2-shell">
-      <StudioNavigation onProjects={() => setView('overview')} />
+      <StudioNavigation onWorkspace={() => setView('workspace')} />
       <StudioWorkspace view={view} setView={setView} projectId={props.projectId} creditRevision={creditRevision} onGenerationSubmitted={refreshCredits} />
       <StudioInspector />
     </div>

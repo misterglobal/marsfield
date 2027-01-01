@@ -65,17 +65,21 @@ export function ProductionWorkspace({ projectId, userId, view, active: isActive,
 
   useEffect(() => {
     let active = true;
-    setAnalysis(null);
-    setCues([]);
-    setBusy((current) => current === 'analysis' ? '' : current);
     if (!songId) return;
-    setBusy('analysis');
     void api.analyzeTimelineAudio(projectId, songId).then((value: AudioAnalysis) => {
       if (active) setAnalysis(value);
     }).catch((error: Error) => { if (active) setMessage(error.message); })
       .finally(() => { if (active) setBusy(''); });
     return () => { active = false; };
   }, [projectId, songId]);
+
+  function changeSong(id: string) {
+    if (id === songId) return;
+    setSongId(id);
+    setAnalysis(null);
+    setCues([]);
+    setBusy((current) => id ? 'analysis' : current === 'analysis' ? '' : current);
+  }
 
   async function uploadSong(file?: File) {
     if (!file) return;
@@ -86,9 +90,9 @@ export function ProductionWorkspace({ projectId, userId, view, active: isActive,
       const all: Media[] = await api.getAssets();
       if (!alive.current) return;
       setAudio(all.filter((a) => a.type === 'audio' && a.storageObjectId));
-      setSongId(uploaded.asset_id); setMessage('Soundtrack uploaded.');
+      changeSong(uploaded.asset_id); setMessage('Soundtrack uploaded.');
     } catch (error) { if (alive.current) setMessage(error instanceof Error ? error.message : 'Upload failed.'); }
-    finally { if (alive.current) setBusy(''); }
+    finally { if (alive.current) setBusy((current) => current === 'upload' ? '' : current); }
   }
 
   async function addClip(asset: Media) {
@@ -143,7 +147,7 @@ export function ProductionWorkspace({ projectId, userId, view, active: isActive,
       if (!raw) { setMessage('No saved draft in this browser.'); return; }
       const draft = JSON.parse(raw) as { clips: Clip[]; songId: string; title: string };
       if (!Array.isArray(draft.clips) || draft.clips.length > 20 || draft.clips.some((c) => !c.key || !c.assetId || !Number.isFinite(c.start) || !Number.isFinite(c.end) || c.end <= c.start || !Number.isFinite(c.duration))) throw new Error();
-      setClips(draft.clips); setSongId(draft.songId || ''); setTitle(draft.title || 'Music video'); setMessage('Draft restored.');
+      setClips(draft.clips); changeSong(draft.songId || ''); setTitle(draft.title || 'Music video'); setMessage('Draft restored.');
     } catch { setMessage('Could not restore draft.'); }
   }
   async function exportVideo() {
@@ -186,7 +190,7 @@ export function ProductionWorkspace({ projectId, userId, view, active: isActive,
     <header><span>Production tools</span><h2>{view === 'music' ? 'Music Video Studio' : 'Video Editor'}</h2></header>
     <div className={styles.panel}>
       <h3>Soundtrack</h3>
-      <label>Library track<select value={songId} onChange={(event) => setSongId(event.target.value)}><option value="">No soundtrack</option>
+      <label>Library track<select value={songId} onChange={(event) => changeSong(event.target.value)}><option value="">No soundtrack</option>
         {audio.map((item) => <option key={item.id} value={item.id}>{item.prediction?.prompt || `Audio ${item.id.slice(0, 8)}`}</option>)}</select></label>
       <label>Upload audio<input type="file" accept="audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/aac,audio/x-m4a" disabled={Boolean(busy)} onChange={(event) => { void uploadSong(event.target.files?.[0]); event.target.value = ''; }} /></label>
       {busy === 'analysis' && <p role="status">Analyzing audio...</p>}
