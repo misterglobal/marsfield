@@ -18,5 +18,6 @@ export default async function StudioV2Page({ searchParams }: StudioV2PageProps) 
     process.env.STUDIO_V2_FAILURE_TEST === "enabled" && simulateFailure === "1";
 
   const projectId = typeof project_id === "string" && /^[a-z0-9_-]{1,100}$/i.test(project_id) ? project_id : undefined;
-  return <StudioV2FailureProbe enabled={shouldSimulateFailure}><StudioShell projectId={projectId} openStoryboard={view === "storyboard"} /></StudioV2FailureProbe>;
+  const initialView = typeof view === 'string' && ['overview', 'storyboard', 'music', 'editor'].includes(view) ? view as 'overview' | 'storyboard' | 'music' | 'editor' : undefined;
+  return <StudioV2FailureProbe enabled={shouldSimulateFailure}><StudioShell projectId={projectId} initialView={initialView} /></StudioV2FailureProbe>;
 }

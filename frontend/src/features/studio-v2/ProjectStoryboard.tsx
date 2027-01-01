@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { isGenerating, ShotAnimation, type VideoAttempt } from "./ShotAnimation";
 import type { GenerationJob } from "./types";
 import styles from "./studio-v2.module.css";
+import { SceneManager } from './SceneManager';
 
 type ShotImage = { url: string; createdAt: string; predictionId?: string; cast?: { name: string; look: string; version: number } };
 type Shot = {
@@ -104,7 +105,7 @@ function ShotCard({
         </div>
       )}
       {message && <p role={message.error ? "alert" : "status"}>{message.text}</p>}
-      <ShotAnimation title={title} projectId={projectId} sceneId={shot.id} frameId={image?.predictionId}
+      <ShotAnimation title={title} projectId={projectId} sceneId={shot.id} frameId={image?.predictionId} imageUrl={image?.url}
         suggestedMotion={shot.suggestedMotion} video={shot.video} latestAttempt={shot.latestVideoAttempt} onRefresh={onRefresh} onGenerationSubmitted={onGenerationSubmitted} />
     </li>
   );
@@ -122,12 +123,14 @@ export function ProjectStoryboard({
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [revision, setRevision] = useState(0);
   const [refreshWarning, setRefreshWarning] = useState(false);
+  const [refreshing, setRefreshing] = useState(true);
 
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let consecutiveFailures = 0;
     async function refresh() {
+      setRefreshing(true);
       try {
         const response: { scenes?: Shot[] } = await api.getProjectStoryboard(projectId, controller.signal);
         if (controller.signal.aborted) return;
@@ -144,6 +147,8 @@ export function ProjectStoryboard({
           setResult((current) => current ?? { unavailable: true });
           if (++consecutiveFailures < 3) timer = setTimeout(refresh, 5000);
         }
+      } finally {
+        if (!controller.signal.aborted) setRefreshing(false);
       }
     }
     void refresh();
@@ -154,7 +159,7 @@ export function ProjectStoryboard({
     const shot = { ...scene, prompt: savedPrompts[scene.id] ?? scene.prompt };
     return { shot, ...summarizeShot(shot, jobs, projectId) };
   }) : [];
-  const refreshShots = () => setRevision((n) => n + 1);
+  const refreshShots = () => { setRefreshing(true); setSavedPrompts({}); setRevision((n) => n + 1); };
   const readyCount = cards.filter((card) => card.image).length;
   const visible = onlyMissing ? cards.filter((card) => !card.image) : cards;
 
@@ -170,6 +175,8 @@ export function ProjectStoryboard({
         <button type="button" className={styles.storyboardToggle} aria-pressed={onlyMissing} onClick={() => setOnlyMissing(!onlyMissing)}>Needs image</button>
         <button type="button" className={styles.storyboardToggle} onClick={refreshShots}>Refresh shots</button>
       </div>
+      <SceneManager projectId={projectId} scenes={cards.map((card) => card.shot)} onRefresh={refreshShots}
+        disabled={refreshing || refreshWarning || !result || !('scenes' in result)} />
       {result === null ? <p role="status">Loading storyboard…</p>
         : "unavailable" in result ? <p role="alert">Could not load this storyboard. Refresh shots to try again.</p>
         : cards.length === 0 ? <p>No shots yet.</p>
@@ -185,7 +192,6 @@ export function ProjectStoryboard({
           ))}
         </ol>}
       {refreshWarning && result && "scenes" in result && <p role="alert">Could not refresh shots. Showing the last loaded storyboard.</p>}
-      <a href={`/projects?project_id=${encodeURIComponent(projectId)}`}>Open scene editor</a>
     </section>
   );
 }

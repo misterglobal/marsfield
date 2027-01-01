@@ -43,6 +43,8 @@ function actionHref(assetId: string, workflow: string, model?: string): string {
 function assetActions(asset: AssetData) {
   if (!asset.storageObjectId) return [];
   if (asset.type === 'image') return [
+    { label: 'Use as first frame', href: `/?workflow=multimodal-video&asset_id=${encodeURIComponent(asset.id)}&frame=first` },
+    { label: 'Use as last frame', href: `/?workflow=multimodal-video&asset_id=${encodeURIComponent(asset.id)}&frame=last` },
     { label: 'Save to kit', href: `/kits?asset_id=${encodeURIComponent(asset.id)}` },
     { label: 'Animate', href: actionHref(asset.id, 'image-to-video') },
     { label: 'Upscale', href: actionHref(asset.id, 'image-upscale') },
@@ -69,22 +71,18 @@ export default function LibraryPage() {
   const [filter, setFilter] = useState<'all' | 'video' | 'image' | 'audio'>('all');
   const [search, setSearch] = useState('');
   const [assets, setAssets] = useState<AssetData[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [packaging, setPackaging] = useState<Record<string, PackagingState>>({});
 
-  const fetchAssets = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    setError('');
-    try {
-      const data = await api.getAssets();
+  const fetchAssets = useCallback(() => {
+    if (!token) return Promise.resolve();
+    return api.getAssets().then((data: AssetData[]) => {
       setAssets(data);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load assets');
-    } finally {
-      setLoading(false);
-    }
+      setError('');
+    }).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : 'Failed to load assets');
+    }).finally(() => setLoading(false));
   }, [token]);
 
   useEffect(() => {
@@ -99,7 +97,7 @@ export default function LibraryPage() {
           asset.id === id ? { ...asset, isFavorite: !asset.isFavorite } : asset
         )
       );
-    } catch (err: any) {
+    } catch (err) {
       console.error('Failed to toggle favorite:', err);
     }
   };
@@ -137,8 +135,8 @@ export default function LibraryPage() {
         loading: '',
         message: 'Hook and overlay ideas ready.',
       });
-    } catch (err: any) {
-      updatePackaging(asset.id, { loading: '', error: err.message || 'Failed generating ideas' });
+    } catch (err) {
+      updatePackaging(asset.id, { loading: '', error: err instanceof Error && err.message ? err.message : 'Failed generating ideas' });
     }
   };
 
@@ -147,14 +145,25 @@ export default function LibraryPage() {
     try {
       const result = await api.createVideoThumbnailStills(asset.id);
       const predictions = Array.isArray(result.predictions) ? result.predictions : [];
-      await Promise.all(predictions.map((prediction: any) => waitForPrediction(prediction.id)));
+      await Promise.all(predictions.map((prediction: { id: string }) => waitForPrediction(prediction.id)));
       updatePackaging(asset.id, {
         loading: '',
         message: `Saved ${predictions.length || 0} thumbnail stills to your library.`,
       });
       await fetchAssets();
-    } catch (err: any) {
-      updatePackaging(asset.id, { loading: '', error: err.message || 'Failed saving thumbnail stills' });
+    } catch (err) {
+      updatePackaging(asset.id, { loading: '', error: err instanceof Error && err.message ? err.message : 'Failed saving thumbnail stills' });
+    }
+  };
+
+  const saveFinalFrame = async (asset: AssetData) => {
+    updatePackaging(asset.id, { loading: 'final-frame', error: '', message: '' });
+    try {
+      const result = await api.createVideoThumbnailStills(asset.id, { last_frame: true });
+      await waitForPrediction(result.predictions[0].id);
+      updatePackaging(asset.id, { loading: '', message: 'Final frame saved to the library. Use it as a starting frame in Seedance.' });
+    } catch (error) {
+      updatePackaging(asset.id, { loading: '', error: error instanceof Error ? error.message : 'Could not save final frame' });
     }
   };
 
@@ -173,8 +182,8 @@ export default function LibraryPage() {
       if (result.id) await waitForPrediction(result.id);
       updatePackaging(asset.id, { loading: '', message: 'Title-overlay video saved to your library.' });
       await fetchAssets();
-    } catch (err: any) {
-      updatePackaging(asset.id, { loading: '', error: err.message || 'Failed creating title overlay' });
+    } catch (err) {
+      updatePackaging(asset.id, { loading: '', error: err instanceof Error && err.message ? err.message : 'Failed creating title overlay' });
     }
   };
 
@@ -334,6 +343,9 @@ export default function LibraryPage() {
                       <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                         <button type="button" className="btn btn-secondary" onClick={() => void generatePackagingIdeas(asset)} disabled={packaging[asset.id]?.loading === 'ideas'} style={{ padding: '0.35rem 0.55rem', fontSize: '0.7rem' }}>
                           {packaging[asset.id]?.loading === 'ideas' ? 'Thinking…' : 'Ideas'}
+                        </button>
+                        <button type="button" className="btn btn-secondary" onClick={() => void saveFinalFrame(asset)} disabled={Boolean(packaging[asset.id]?.loading)} style={{ padding: '0.35rem 0.55rem', fontSize: '0.7rem' }}>
+                          {packaging[asset.id]?.loading === 'final-frame' ? 'Saving...' : 'Save final frame'}
                         </button>
                         <button type="button" className="btn btn-secondary" onClick={() => void saveThumbnailStills(asset)} disabled={packaging[asset.id]?.loading === 'thumbnails'} style={{ padding: '0.35rem 0.55rem', fontSize: '0.7rem' }}>
                           {packaging[asset.id]?.loading === 'thumbnails' ? 'Saving…' : 'Save stills'}

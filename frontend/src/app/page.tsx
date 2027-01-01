@@ -331,9 +331,9 @@ export default function StudioPage() {
       }
       return Math.max(1, Math.ceil(seconds * (upscaleFactor === '4' ? 0.829 : upscaleFactor === '3' ? 0.6 : 0.4) * 31.25));
     }
-    if (isKlingImage) return 3;
     if (model === 'google/nano-banana-pro') return imageResolution === '4K' ? 6 : 3;
     if (model === 'google/nano-banana-2') return imageResolution === '4K' ? 2 : 1;
+    if (model === 'kwaivgi/kling-v4-image') return 3 + Math.min(10, referenceImages.length);
     if (workflow === 'text-to-image') return 1;
     const effectiveDuration = duration === -1 ? 15 : duration;
     if (model === 'kwaivgi/kling-v3-omni-video') {
@@ -349,7 +349,7 @@ export default function StudioPage() {
   };
 
   const baseCredits = getBaseCredits();
-  const variationUnitCredits = model === 'google/nano-banana-pro' || isKlingImage ? baseCredits : Math.ceil(baseCredits * 0.75);
+  const variationUnitCredits = model === 'google/nano-banana-pro' || model === 'kwaivgi/kling-v4-image' ? baseCredits : Math.ceil(baseCredits * 0.75);
   const totalCredits = baseCredits + Math.max(0, variations - 1) * variationUnitCredits;
   const displayedCredits = isVideoEnhance || isImageUpscale || isVideoCaption || isSocialResize ? enhancementQuote : totalCredits;
   const dynamicControlValues: Partial<Record<ControlKey, string | number | boolean>> = {
@@ -673,7 +673,7 @@ export default function StudioPage() {
   };
 
   const supportedLibraryTypes: Array<'image' | 'video' | 'audio'> =
-    workflow === 'image-to-video' || isImageUpscale || (workflow === 'text-to-image' && isNanoBanana)
+    workflow === 'image-to-video' || isImageUpscale || (workflow === 'text-to-image' && (isNanoBanana || isKlingImage))
       ? ['image']
       : workflow === 'lip-sync'
         ? ['image', 'audio']
@@ -779,7 +779,7 @@ export default function StudioPage() {
       const exists = current.some((item) => item.id === reference.id);
       setCurrent(exists ? current.filter((item) => item.id !== reference.id) : [...current, reference].slice(0, maximum));
     };
-    if (asset.type === 'image') toggleReference(referenceImages, setReferenceImages, isNanoBanana ? 14 : 9);
+    if (asset.type === 'image') toggleReference(referenceImages, setReferenceImages, isNanoBanana ? 14 : isKlingImage ? 10 : 9);
     if (asset.type === 'video') toggleReference(referenceVideos, setReferenceVideos, 3);
     if (asset.type === 'audio') toggleReference(referenceAudio, setReferenceAudio, 3);
   };
@@ -790,7 +790,7 @@ export default function StudioPage() {
     const requestedWorkflow = query.get('workflow');
     const assetId = query.get('asset_id');
     if (!requestedWorkflow || !assetId) return;
-    const signature = `${requestedWorkflow}:${assetId}:${query.get('model') || ''}`;
+    const signature = `${requestedWorkflow}:${assetId}:${query.get('model') || ''}:${query.get('frame') || ''}`;
     if (appliedAssetDeepLink.current === signature) return;
     const asset = libraryAssets.find((item) => item.id === assetId && item.storageObjectId);
     const models = getModelsForWorkflow(requestedWorkflow);
@@ -807,7 +807,13 @@ export default function StudioPage() {
     setWorkflow(requestedWorkflow);
     setModel(nextModel.id);
     applyModelControlDefaults(nextModel.id);
-    if (requestedWorkflow === 'image-to-video' || requestedWorkflow === 'image-upscale') {
+    if (requestedWorkflow === 'multimodal-video' && asset.type === 'image') {
+      setDuration(-1);
+      setAspectRatio('adaptive');
+      if (query.get('frame') === 'last') setLastFrame(reference);
+      else setFirstFrame(reference);
+      setPrompt('Continue the scene with consistent character identity, wardrobe, lighting and camera movement.');
+    } else if (requestedWorkflow === 'image-to-video' || requestedWorkflow === 'image-upscale') {
       if (asset.type !== 'image') return;
       setImageFile(null);
       setImagePreview(asset.thumbnailUrl || asset.url);
@@ -988,7 +994,7 @@ export default function StudioPage() {
         generatePayload.params.resolution = isNanoBanana ? imageResolution : isKlingImage ? '2k' : undefined;
         generatePayload.params.output_format = isNanoBanana ? imageOutputFormat : undefined;
         generatePayload.params.style = isRecraft ? recraftStyle : undefined;
-        generatePayload.params.reference_image_ids = isNanoBanana ? referenceImages.map((file) => file.id) : undefined;
+        generatePayload.params.reference_image_ids = isNanoBanana || isKlingImage ? referenceImages.slice(0, isKlingImage ? 10 : 14).map((file) => file.id) : undefined;
       }
 
       if (isSeedance) {
@@ -1800,9 +1806,10 @@ export default function StudioPage() {
               } else if (workflow === 'image-to-video') {
                 setAspectRatio('16:9');
               }
-              if (nextModel === 'kwaivgi/kling-v4-image' || isKlingImage) setAspectRatio('1:1');
               if (nextModel === 'google/nano-banana-pro') setImageResolution('2K');
               if (nextModel === 'google/nano-banana-2') setImageResolution('1K');
+              if (isKlingImage && nextModel !== 'kwaivgi/kling-v4-image') setAspectRatio('1:1');
+              if (nextModel === 'kwaivgi/kling-v4-image') setAspectRatio('auto');
               if (nextModel === 'prunaai/p-video-avatar') setResolution('720p');
               if (nextModel === 'bytedance/seedance-2.0-mini' && resolution === '1080p') {
                 setResolution('720p');
@@ -1838,14 +1845,20 @@ export default function StudioPage() {
           </>
         )}
 
+        {workflow === 'text-to-image' && isKlingImage && <div>
+          <label className="form-label">Kling reference images (up to 10)</label>
+          <input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={(event) => {
+            const files = event.target.files;
+            void uploadReferenceFiles(files, 10, 'image').then(setReferenceImages).catch((error: Error) => setGenerationError(error.message));
+          }} />
+          <small>Refer to images in your prompt as @image_1, @image_2. Output is 2K.</small>
+        </div>}
         {workflow === 'text-to-image' && (isNanoBanana || isRecraft || isKlingImage) && (
           <>
             <div>
               <label className="form-label">Aspect Ratio</label>
               <select className="form-select" value={aspectRatio} onChange={(e) => setAspectRatio(e.target.value)}>
-                {(isKlingImage
-                  ? ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']
-                  : isRecraft
+                {(isKlingImage ? ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'] : isRecraft
                   ? ['1:1', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16', '4:5', '5:4']
                   : ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']
                 ).map((ratio) => <option key={ratio} value={ratio}>{ratio}</option>)}

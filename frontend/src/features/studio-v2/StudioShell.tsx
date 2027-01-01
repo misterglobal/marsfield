@@ -5,17 +5,20 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/app/layout";
 import { ProjectStoryboard } from "./ProjectStoryboard";
+import { ProductionWorkspace } from "./ProductionWorkspace";
+import { ProjectWorkspace } from './ProjectWorkspace';
 import { StudioCredits } from "./StudioCredits";
 import { generateImage, type ImageModel } from "./generation-service";
 import { getSelectedImageReferenceId } from "./image-reference";
 import { EmptyState, IconButton, SegmentedControl, StudioRegion } from "./StudioPrimitives";
 import { StudioProvider, useStudio } from "./state";
-import type { WorkspaceView } from "./types";
+import type { Project, WorkspaceView } from "./types";
 import styles from "./studio-v2.module.css";
 
-function StudioNavigation() {
+type ProductionView = 'workspace' | 'overview' | 'storyboard' | 'music' | 'editor';
+
+function StudioNavigation({ onWorkspace }: { onWorkspace: () => void }) {
   const { state, dispatch } = useStudio();
-  const projectsHref = state.selectedProjectId ? `/projects?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/projects";
   const closeNavigation = () => dispatch({ type: "set-navigation-open", open: false });
 
   return (
@@ -32,8 +35,8 @@ function StudioNavigation() {
         </div>
       </div>
       <nav aria-label="Studio V2 sections">
-        <button type="button" className={styles.navActive} aria-current="page" onClick={closeNavigation}>Workspace</button>
-        <Link href={projectsHref}>Projects</Link>
+        <button type="button" className={styles.navActive} aria-current="page" onClick={() => { onWorkspace(); closeNavigation(); }}>Workspace</button>
+        <Link href={state.selectedProjectId ? `/projects?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/projects"}>Projects</Link>
         <Link href="/library">Assets</Link>
         <Link href={state.selectedProjectId ? `/characters?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/characters"}>Characters &amp; Looks</Link>
         <Link href={state.selectedProjectId ? `/transform?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/transform"}>Video Transform</Link>
@@ -193,13 +196,12 @@ function StudioComposer({ onGenerationSubmitted, model, setModel }: {
   );
 }
 
-function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerationSubmitted }: {
-  openStoryboard?: boolean; projectId?: string; creditRevision: number; onGenerationSubmitted: () => void;
+function StudioWorkspace({ view, setView, projectId, creditRevision, onGenerationSubmitted }: {
+  view: ProductionView; setView: (view: ProductionView) => void; projectId?: string; creditRevision: number; onGenerationSubmitted: () => void;
 }) {
-  const [showStoryboard, setShowStoryboard] = useState(Boolean(openStoryboard));
   const { state, selectedProject, dispatch } = useStudio();
   const activeJob = state.jobs.find((job) => !selectedProject || job.projectId === selectedProject.id);
-  const inStoryboard = Boolean(showStoryboard && selectedProject);
+  const inStoryboard = Boolean(view === "storyboard" && selectedProject);
   const projectQuery = selectedProject ? `?project_id=${encodeURIComponent(selectedProject.id)}` : "";
   const workspaceRef = useRef<HTMLElement>(null);
   const inspectorButton = useRef<HTMLButtonElement>(null);
@@ -224,6 +226,7 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
   const [model, setModel] = useState<ImageModel>('google/nano-banana-2');
   const alternativeModel: ImageModel = activeJob?.provider?.model === 'kwaivgi/kling-v4-image'
     ? 'google/nano-banana-2' : 'kwaivgi/kling-v4-image';
+
   const selectAlternative = () => {
     setModel(alternativeModel);
     if (activeJob) dispatch({ type: "set-composer-draft", value: activeJob.prompt });
@@ -269,20 +272,30 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
               <p>{inStoryboard ? "Plan and animate your shots." : selectedProject ? "Create and reuse media in this project." : "Create a frame or start with an existing asset."}</p>
             </div>
             <div className={styles.workflowActions} role="group" aria-label="Creative tools">
-              {selectedProject && <button type="button" className={styles.storyboardToggle} aria-pressed={inStoryboard} onClick={() => setShowStoryboard(!showStoryboard)}>{inStoryboard ? "Show workspace" : "Show storyboard"}</button>}
+              {selectedProject && <button type="button" className={styles.storyboardToggle} aria-pressed={inStoryboard} onClick={() => setView(inStoryboard ? "workspace" : "storyboard")}>{inStoryboard ? "Show workspace" : "Show storyboard"}</button>}
+              <div className={styles.shotActions} aria-label="Production views">
+                {([['overview', 'Project Workspace'], ...(selectedProject ? [['workspace', 'Generate'], ['storyboard', 'Storyboard'], ['music', 'Music Video'], ['editor', 'Editor']] as const : [])] as const).map(([key, label]) =>
+                  <button key={key} type="button" className={styles.storyboardToggle} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}
+              </div>
+              {inStoryboard && selectedProject && <Link href={`/projects${projectQuery}`}>Open scene editor</Link>}
               <Link href={`/characters${projectQuery}`}>Cast &amp; wardrobe</Link>
               <Link href={`/transform${projectQuery}`}>Transform a clip</Link>
             </div>
           </div>
         )}
-        {state.loadError ? (
+        {view === 'overview' ? <ProjectWorkspace key={selectedProject?.id ?? 'no-project'} project={selectedProject} projects={state.projects}
+          onSelect={(id) => dispatch({ type: 'select-project', projectId: id })}
+          onSave={(project: Project, select) => dispatch({ type: 'upsert-project', project: {
+            id: project.id, name: project.name, description: project.description ?? undefined,
+            createdAt: project.createdAt, updatedAt: project.updatedAt }, select })}
+          onStoryboard={() => setView('storyboard')} /> : state.loadError ? (
           <EmptyState eyebrow="Workspace unavailable" title="We couldn't load your workspace" description={state.loadError} />
         ) : projectId && !selectedProject ? (
           state.projectsLoading && state.activeUserId ? <p role="status">Loading project…</p> : <EmptyState eyebrow="Storyboard" title="Project unavailable" description="Sign in with the account that owns this project, or choose another project." />
-        ) : inStoryboard && selectedProject ? (
+        ) : (view === "music" || view === "editor") && selectedProject ? null : inStoryboard && selectedProject ? (
           <ProjectStoryboard key={selectedProject.id} projectId={selectedProject.id} jobs={state.jobs} selectedSceneId={state.selectedSceneId} onGenerationSubmitted={onGenerationSubmitted} onUseShot={(sceneId, prompt) => {
             dispatch({ type: "use-scene", sceneId, prompt });
-            document.getElementById("studio-v2-prompt")?.focus();
+            requestAnimationFrame(() => document.getElementById("studio-v2-prompt")?.focus());
           }} />
         ) : !state.restored || (state.activeUserId && (state.projectsLoading || state.assetsLoading)) ? (
           <p role="status">Loading workspace…</p>
@@ -355,25 +368,41 @@ function StudioWorkspace({ openStoryboard, projectId, creditRevision, onGenerati
             </section>
           </>
         )}
+        {selectedProject && <div hidden={view !== 'music' && view !== 'editor'}>
+          <ProductionWorkspace key={selectedProject.id} projectId={selectedProject.id} userId={state.activeUserId ?? ''}
+            view={view === 'music' ? 'music' : 'editor'} active={view === 'music' || view === 'editor'}
+            onStoryboard={() => setView('storyboard')} onEditor={() => setView('editor')} />
+        </div>}
       </StudioRegion>
-      {(!projectId || selectedProject) && <StudioComposer onGenerationSubmitted={onGenerationSubmitted} model={model} setModel={setModel} />}
+      {(view === 'workspace' || view === 'storyboard') && (!projectId || selectedProject) && <StudioComposer onGenerationSubmitted={onGenerationSubmitted} model={model} setModel={setModel} />}
     </div>
   );
 }
 
-function StudioFrame(props: { openStoryboard?: boolean; projectId?: string }) {
+function StudioFrame(props: { initialView?: ProductionView; projectId?: string }) {
   const [creditRevision, setCreditRevision] = useState(0);
+  const [view, setView] = useState<ProductionView>(props.initialView ?? 'workspace');
+  const { state } = useStudio();
+  useEffect(() => {
+    if (!state.restored || state.projectsLoading) return;
+    const url = new URL(window.location.href);
+    if (state.selectedProjectId) url.searchParams.set('project_id', state.selectedProjectId);
+    else url.searchParams.delete('project_id');
+    if (view === 'workspace') url.searchParams.delete('view');
+    else url.searchParams.set('view', view);
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+  }, [state.restored, state.projectsLoading, state.selectedProjectId, view]);
   const refreshCredits = useCallback(() => setCreditRevision((revision) => revision + 1), []);
   return (
     <div className={styles.studioV2} data-testid="studio-v2-shell">
-      <StudioNavigation />
-      <StudioWorkspace {...props} creditRevision={creditRevision} onGenerationSubmitted={refreshCredits} />
+      <StudioNavigation onWorkspace={() => setView('workspace')} />
+      <StudioWorkspace view={view} setView={setView} projectId={props.projectId} creditRevision={creditRevision} onGenerationSubmitted={refreshCredits} />
       <StudioInspector />
     </div>
   );
 }
 
-export function StudioShell({ projectId, openStoryboard }: { projectId?: string; openStoryboard?: boolean }) {
+export function StudioShell({ projectId, initialView }: { projectId?: string; initialView?: ProductionView }) {
   const { user } = useAuth();
-  return <StudioProvider key={JSON.stringify([user?.id, projectId, openStoryboard])} userId={user?.id} requestedProjectId={projectId}><StudioFrame projectId={projectId} openStoryboard={openStoryboard} /></StudioProvider>;
+  return <StudioProvider key={JSON.stringify([user?.id, projectId, initialView])} userId={user?.id} requestedProjectId={projectId}><StudioFrame projectId={projectId} initialView={initialView} /></StudioProvider>;
 }
