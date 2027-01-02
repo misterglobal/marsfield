@@ -36,3 +36,31 @@ test('plans lyrics first, generates prompts with consent, and adds shots', async
   await page.getByRole('button', { name: 'Open storyboard' }).click();
   await expect(page.getByRole('heading', { name: 'Storyboard', exact: true })).toBeVisible();
 });
+
+test('retains lyric drafts and paid suggestions across Studio views', async ({ page }) => {
+  let requests = 0;
+  await authenticate(page);
+  await mockApi(page, {
+    'GET /api/v1/projects': [{ id: 'film', name: 'City film' }],
+    'POST /api/v1/projects/film/scene-prompts': async (route) => {
+      requests++;
+      await route.fulfill({ json: { credits_charged: 1, scenes: [{ key: '0', prompt: 'A city at dawn' }] } });
+    },
+  });
+  await page.goto('/studio-v2?project_id=film');
+  await page.getByRole('button', { name: 'Plan from lyrics' }).click();
+  await page.getByRole('textbox', { name: 'Lyrics', exact: true }).fill('Morning lights');
+  await page.getByLabel('Visual direction').fill('Purple night');
+  await page.getByRole('button', { name: 'Preview shots' }).click();
+  await page.getByRole('button', { name: 'Generate all prompts', exact: false }).click();
+  await expect(page.getByText('Prompts ready.', { exact: false })).toBeVisible();
+  await page.getByLabel('Shot prompt').fill('Edited city at dawn');
+  await page.getByRole('button', { name: 'Video editor' }).click();
+  await page.getByRole('navigation', { name: 'Studio V2 sections' }).getByRole('button', { name: 'Assets' }).click();
+  await page.getByRole('navigation', { name: 'Studio V2 sections' }).getByRole('button', { name: 'Workspace' }).click();
+  await page.getByRole('button', { name: 'Plan from lyrics' }).click();
+  await expect(page.getByRole('textbox', { name: 'Lyrics', exact: true })).toHaveValue('Morning lights');
+  await expect(page.getByLabel('Visual direction')).toHaveValue('Purple night');
+  await expect(page.getByLabel('Shot prompt')).toHaveValue('Edited city at dawn');
+  expect(requests).toBe(1);
+});

@@ -165,9 +165,12 @@ export function ProductionWorkspace({ projectId, userId, view, active: isActive,
   }
   const song = audio.find((item) => item.id === songId);
   const total = clips.reduce((sum, clip) => sum + Math.max(0, clip.end - clip.start), 0);
-  if (view === 'music') return <LyricShotPlanner projectId={projectId} onStoryboard={onStoryboard} onCreditsChanged={onCreditsChanged} />;
-
-  return <section className={styles.production} aria-label="Video editor">
+  return <>
+    <div hidden={view !== 'music'}>
+      <LyricShotPlanner projectId={projectId} onStoryboard={onStoryboard} onCreditsChanged={onCreditsChanged} />
+    </div>
+    <div hidden={view !== 'editor'}>
+    <section className={styles.production} aria-label="Video editor">
     <header><span>Creative work</span><h2>Video Editor</h2></header>
     <div className={styles.panel}>
       <h3>Soundtrack</h3>
@@ -208,5 +211,7 @@ export function ProductionWorkspace({ projectId, userId, view, active: isActive,
       {result && <video controls src={result} />}
     </div>
     {message && <p role="status">{message}</p>}
-  </section>;
+    </section>
+    </div>
+  </>;
 }

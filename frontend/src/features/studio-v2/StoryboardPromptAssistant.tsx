@@ -6,8 +6,8 @@ import styles from './studio-v2.module.css';
 
 type Scene = { id: string; title: string | null; prompt: string | null };
 
-export function StoryboardPromptAssistant({ projectId, scenes, onSave, onCreditsChanged }: {
-  projectId: string; scenes: Scene[]; onSave: (id: string, prompt: string) => void; onCreditsChanged: () => void;
+export function StoryboardPromptAssistant({ projectId, scenes, onSave, onCreditsChanged, disabled }: {
+  projectId: string; scenes: Scene[]; disabled: boolean; onSave: (id: string, prompt: string) => void; onCreditsChanged: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState('all');
@@ -18,7 +18,7 @@ export function StoryboardPromptAssistant({ projectId, scenes, onSave, onCredits
 
   async function generate() {
     const targets = selected === 'all' ? scenes : scenes.filter((scene) => scene.id === selected);
-    if (busy || !targets.length || targets.length > 20) return;
+    if (busy || disabled || !targets.length || targets.length > 20) return;
     setBusy(true);
     setMessage('');
     try {
@@ -35,7 +35,7 @@ export function StoryboardPromptAssistant({ projectId, scenes, onSave, onCredits
   }
 
   async function save() {
-    if (busy || !drafts.length || drafts.some((draft) => !draft.prompt.trim())) return;
+    if (busy || disabled || !drafts.length || drafts.some((draft) => !draft.prompt.trim())) return;
     setBusy(true);
     let count = 0;
     try {
@@ -63,13 +63,13 @@ export function StoryboardPromptAssistant({ projectId, scenes, onSave, onCredits
       </select></label>
       <label>Visual direction <textarea value={direction} maxLength={2000} disabled={busy} onChange={(event) => setDirection(event.target.value)} /></label>
       {scenes.length > 20 && selected === 'all' && <p>Choose an individual shot for storyboards over 20 shots.</p>}
-      <button type="button" disabled={busy || (selected === 'all' && scenes.length > 20)} onClick={() => void generate()}>Generate prompts (1 credit)</button>
+      <button type="button" disabled={busy || disabled || (selected === 'all' && scenes.length > 20)} onClick={() => void generate()}>Generate prompts (1 credit)</button>
       {drafts.map((draft) => <label key={draft.key}>{scenes.find((scene) => scene.id === draft.key)?.title || 'Shot'}
         <textarea value={draft.prompt} maxLength={4000} disabled={busy} onChange={(event) => {
           const prompt = event.target.value;
           setDrafts((current) => current.map((item) => item.key === draft.key ? { ...item, prompt } : item));
         }} /></label>)}
-      {drafts.length > 0 && <button type="button" disabled={busy || drafts.some((draft) => !draft.prompt.trim())} onClick={() => void save()}>Save reviewed prompts</button>}
+      {drafts.length > 0 && <button type="button" disabled={busy || disabled || drafts.some((draft) => !draft.prompt.trim())} onClick={() => void save()}>Save reviewed prompts</button>}
       {message && <p role="status">{message}</p>}
     </div>}
   </div>;

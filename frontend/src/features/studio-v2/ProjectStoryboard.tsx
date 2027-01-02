@@ -177,7 +177,8 @@ export function ProjectStoryboard({
         <button type="button" className={styles.storyboardToggle} aria-pressed={onlyMissing} onClick={() => setOnlyMissing(!onlyMissing)}>Needs image</button>
         <button type="button" className={styles.storyboardToggle} onClick={refreshShots}>Refresh shots</button>
       </div>
-      {!refreshing && !refreshWarning && cards.length > 0 && <StoryboardPromptAssistant projectId={projectId}
+      {result && "scenes" in result && <StoryboardPromptAssistant projectId={projectId}
+        disabled={refreshing || refreshWarning || cards.length === 0}
         scenes={cards.map((card) => card.shot)} onCreditsChanged={onGenerationSubmitted} onSave={(id, prompt) => {
           setSavedPrompts((current) => ({ ...current, [id]: prompt }));
           if (selectedSceneId === id) onUseShot(id, prompt);
