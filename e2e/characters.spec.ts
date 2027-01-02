@@ -49,13 +49,13 @@ test('reuses one approved character in two outfits and two motion clips without 
     }])),
   });
   await page.goto('/studio-v2?project_id=film');
-  await page.getByRole('link', { name: 'Characters & Looks' }).click();
+  await page.getByRole('navigation', { name: 'Studio V2 sections' }).getByRole('button', { name: 'Characters & Looks' }).click();
   await expect(page.getByLabel('Character', { exact: true })).toHaveValue('nia');
   await expect(page.getByText(/Approved portrait · Version 2/)).toBeVisible();
 
   for (const n of [1, 2]) {
     if (n === 2) {
-      await page.goto('/characters?project_id=film');
+      await page.getByRole('navigation', { name: 'Studio V2 sections' }).getByRole('button', { name: 'Characters & Looks' }).click();
       await page.getByRole('button', { name: 'New look' }).click();
       await page.getByLabel('Look name').fill('Evening');
       await page.getByLabel('Wardrobe and accessories').fill('Black coat, silver watch');
@@ -68,9 +68,9 @@ test('reuses one approved character in two outfits and two motion clips without 
     await page.getByRole('button', { name: 'Check credits' }).click();
     await expect(page.getByText('4 credits')).toBeVisible();
     await page.getByRole('button', { name: 'Generate reference frame' }).click();
-    const toTransform = page.getByRole('link', { name: 'Use in Video Transform' });
-    await expect(toTransform).toHaveAttribute('href', `/transform?project_id=film&target=frame-${n}`);
+    const toTransform = page.getByRole('button', { name: 'Use in Video Transform' });
     await toTransform.click();
+    await expect(page).toHaveURL(new RegExp(`view=transform.*target=frame-${n}`));
     await expect(page.getByLabel('Target frame', { exact: true })).toHaveValue(`frame-${n}`);
     await page.getByLabel('Source clip', { exact: true }).selectOption(`clip-${n}`);
     await page.getByRole('checkbox', { name: /I have permission/ }).check();
@@ -143,7 +143,7 @@ test('sends a shot-specific reference frame to the storyboard and gives an empty
   await expect(page.getByRole('link', { name: 'Create a character and approve a portrait.' })).toHaveAttribute('href', '/influencer');
   hasCharacter = true;
   await page.goto('/studio-v2?project_id=film&view=storyboard');
-  await page.getByRole('link', { name: 'Cast character' }).click();
+  await page.getByRole('button', { name: 'Cast character' }).click();
   await expect(page.getByText('Saves to storyboard: Hero shot')).toBeVisible();
   await page.getByRole('button', { name: 'Check credits' }).click();
   await page.getByRole('button', { name: 'Generate reference frame' }).click();
