@@ -3,7 +3,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useAuth } from "@/app/layout";
+import { useAuth } from "@/lib/auth-context";
+import { LibraryWorkspace as AssetLibrary, type AssetData } from "@/app/library/workspace";
+import AccountSettings from "@/app/settings/page";
+import { CharacterWorkspace } from "@/app/characters/workspace";
+import { TransformWorkspace } from "@/app/transform/workspace";
 import { ProjectStoryboard } from "./ProjectStoryboard";
 import { ProductionWorkspace } from "./ProductionWorkspace";
 import { ProjectWorkspace } from './ProjectWorkspace';
@@ -15,9 +19,9 @@ import { StudioProvider, useStudio } from "./state";
 import type { Project, WorkspaceView } from "./types";
 import styles from "./studio-v2.module.css";
 
-type ProductionView = 'workspace' | 'overview' | 'storyboard' | 'music' | 'editor';
+type ProductionView = 'workspace' | 'overview' | 'storyboard' | 'music' | 'editor' | 'assets' | 'characters' | 'transform' | 'account';
 
-function StudioNavigation({ onWorkspace }: { onWorkspace: () => void }) {
+function StudioNavigation({ view, onNavigate }: { view: ProductionView; onNavigate: (view: ProductionView) => void }) {
   const { state, dispatch } = useStudio();
   const closeNavigation = () => dispatch({ type: "set-navigation-open", open: false });
 
@@ -31,16 +35,14 @@ function StudioNavigation({ onWorkspace }: { onWorkspace: () => void }) {
         <span aria-hidden="true" className={styles.brandMark}>M</span>
         <div>
           <strong>Marsfield</strong>
-          <small>Studio V2</small>
+          <small>Creative Studio</small>
         </div>
       </div>
       <nav aria-label="Studio V2 sections">
-        <button type="button" className={styles.navActive} aria-current="page" onClick={() => { onWorkspace(); closeNavigation(); }}>Workspace</button>
-        <Link href={state.selectedProjectId ? `/projects?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/projects"}>Projects</Link>
-        <Link href="/library">Assets</Link>
-        <Link href={state.selectedProjectId ? `/characters?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/characters"}>Characters &amp; Looks</Link>
-        <Link href={state.selectedProjectId ? `/transform?project_id=${encodeURIComponent(state.selectedProjectId)}` : "/transform"}>Video Transform</Link>
-        <Link href="/settings">Account</Link>
+        {([['workspace', 'Workspace'], ['overview', 'Projects'], ['assets', 'Assets'],
+          ['characters', 'Characters & Looks'], ['transform', 'Video Transform'], ['account', 'Account']] as const).map(([key, label]) =>
+          <button key={key} type="button" className={view === key ? styles.navActive : undefined}
+            aria-current={view === key ? "page" : undefined} onClick={() => { onNavigate(key); closeNavigation(); }}>{label}</button>)}
       </nav>
       <div className={styles.projectList}>
         <span className={styles.sectionLabel}>Switch project</span>
@@ -196,10 +198,12 @@ function StudioComposer({ onGenerationSubmitted, model, setModel }: {
   );
 }
 
-function StudioWorkspace({ view, setView, projectId, creditRevision, onGenerationSubmitted }: {
+function StudioWorkspace({ view, setView, projectId, creditRevision, onGenerationSubmitted, toolTarget, toolAsset, onOpenTool, onOpenAsset }: {
   view: ProductionView; setView: (view: ProductionView) => void; projectId?: string; creditRevision: number; onGenerationSubmitted: () => void;
+  toolTarget: string; toolAsset: string; onOpenAsset: (asset: AssetData) => void; onOpenTool: (view: ProductionView, target?: string) => void;
 }) {
   const { state, selectedProject, dispatch } = useStudio();
+  const { openLogin, logout } = useAuth();
   const activeJob = state.jobs.find((job) => !selectedProject || job.projectId === selectedProject.id);
   const inStoryboard = Boolean(view === "storyboard" && selectedProject);
   const projectQuery = selectedProject ? `?project_id=${encodeURIComponent(selectedProject.id)}` : "";
@@ -248,11 +252,11 @@ function StudioWorkspace({ view, setView, projectId, creditRevision, onGeneratio
           </IconButton>
         </div>
         <div className={styles.projectHeading}>
-          <span className={styles.eyebrow}>Studio V2 / {selectedProject ? "Project" : "Workspace"}</span>
+          <span className={styles.eyebrow}>Creative Studio / {selectedProject ? "Project" : "Workspace"}</span>
           <h1 title={selectedProject?.name}>{selectedProject?.name ?? "All creative work"}</h1>
         </div>
         <div className={styles.workspaceTools}>
-          {state.activeUserId && <StudioCredits revision={creditRevision} />}
+          {state.activeUserId && <StudioCredits revision={creditRevision} onOpenAccount={() => setView("account")} />}
           <IconButton
             ref={inspectorButton}
             aria-label="Open contextual inspector"
@@ -265,7 +269,7 @@ function StudioWorkspace({ view, setView, projectId, creditRevision, onGeneratio
         </div>
       </header>
       <StudioRegion label="Creative workspace" className={styles.canvas} regionRef={workspaceRef}>
-        {hasLoaded && !state.loadError && (!projectId || selectedProject) && (
+        {hasLoaded && !state.loadError && ['workspace', 'overview', 'storyboard', 'music', 'editor'].includes(view) && (!projectId || selectedProject) && (
           <div className={styles.workflowBar}>
             <div>
               <span className={styles.eyebrow}>{inStoryboard ? "Production" : "Create"}</span>
@@ -274,16 +278,25 @@ function StudioWorkspace({ view, setView, projectId, creditRevision, onGeneratio
             <div className={styles.workflowActions} role="group" aria-label="Creative tools">
               {selectedProject && <button type="button" className={styles.storyboardToggle} aria-pressed={inStoryboard} onClick={() => setView(inStoryboard ? "workspace" : "storyboard")}>{inStoryboard ? "Show workspace" : "Show storyboard"}</button>}
               <div className={styles.shotActions} aria-label="Production views">
-                {([['overview', 'Project Workspace'], ...(selectedProject ? [['workspace', 'Generate'], ['storyboard', 'Storyboard'], ['music', 'Music Video'], ['editor', 'Editor']] as const : [])] as const).map(([key, label]) =>
+                {([['overview', 'Projects'], ...(selectedProject ? [['music', 'Plan from lyrics'], ['workspace', 'Generate'], ['storyboard', 'Storyboard'], ['editor', 'Video editor']] as const : [])] as const).map(([key, label]) =>
                   <button key={key} type="button" className={styles.storyboardToggle} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}
               </div>
               {inStoryboard && selectedProject && <Link href={`/projects${projectQuery}`}>Open scene editor</Link>}
-              <Link href={`/characters${projectQuery}`}>Cast &amp; wardrobe</Link>
-              <Link href={`/transform${projectQuery}`}>Transform a clip</Link>
+              <button type="button" onClick={() => onOpenTool('characters')}>Characters &amp; looks</button>
+              <button type="button" onClick={() => onOpenTool('transform')}>Transform a clip</button>
             </div>
           </div>
         )}
-        {view === 'overview' ? <ProjectWorkspace key={selectedProject?.id ?? 'no-project'} project={selectedProject} projects={state.projects}
+        {!state.activeUserId && state.restored && view !== 'workspace' ? (
+          <EmptyState eyebrow="Creative Studio" title="Sign in to continue" description="Access your projects, assets, and account." action={<button type="button" onClick={openLogin}>Sign in</button>} />
+        ) : view === 'assets' ? <AssetLibrary onUseInStudio={onOpenAsset} />
+          : view === 'characters' ? <CharacterWorkspace projectId={selectedProject?.id ?? ''} sceneId={state.selectedSceneId ?? ''}
+              onNavigate={(destination, target) => onOpenTool(destination, target)} />
+          : view === 'transform' ? <TransformWorkspace key={`${selectedProject?.id ?? ''}:${toolAsset}:${toolTarget}`}
+              initialProject={selectedProject?.id ?? ''} initialAsset={toolAsset} initialTarget={toolTarget}
+              onNavigate={(destination) => onOpenTool(destination)} />
+          : view === 'account' ? <><AccountSettings /><button type="button" onClick={logout}>Sign out</button></>
+          : view === 'overview' ? <ProjectWorkspace key={selectedProject?.id ?? 'no-project'} project={selectedProject} projects={state.projects}
           onSelect={(id) => dispatch({ type: 'select-project', projectId: id })}
           onSave={(project: Project, select) => dispatch({ type: 'upsert-project', project: {
             id: project.id, name: project.name, description: project.description ?? undefined,
@@ -293,14 +306,17 @@ function StudioWorkspace({ view, setView, projectId, creditRevision, onGeneratio
         ) : projectId && !selectedProject ? (
           state.projectsLoading && state.activeUserId ? <p role="status">Loading project…</p> : <EmptyState eyebrow="Storyboard" title="Project unavailable" description="Sign in with the account that owns this project, or choose another project." />
         ) : (view === "music" || view === "editor") && selectedProject ? null : inStoryboard && selectedProject ? (
-          <ProjectStoryboard key={selectedProject.id} projectId={selectedProject.id} jobs={state.jobs} selectedSceneId={state.selectedSceneId} onGenerationSubmitted={onGenerationSubmitted} onUseShot={(sceneId, prompt) => {
+          <ProjectStoryboard key={selectedProject.id} projectId={selectedProject.id} jobs={state.jobs} selectedSceneId={state.selectedSceneId} onGenerationSubmitted={onGenerationSubmitted} onCastShot={(sceneId, prompt) => {
+            dispatch({ type: "use-scene", sceneId, prompt });
+            onOpenTool('characters');
+          }} onUseShot={(sceneId, prompt) => {
             dispatch({ type: "use-scene", sceneId, prompt });
             requestAnimationFrame(() => document.getElementById("studio-v2-prompt")?.focus());
           }} />
         ) : !state.restored || (state.activeUserId && (state.projectsLoading || state.assetsLoading)) ? (
           <p role="status">Loading workspace…</p>
         ) : !state.activeUserId ? (
-          <EmptyState eyebrow="Studio V2" title="Sign in to create" description="Your projects, assets, and credits will appear here when you sign in." action={<Link href="/">Go to Marsfield</Link>} />
+          <EmptyState eyebrow="Creative Studio" title="Sign in to create" description="Your projects, assets, and credits will appear here when you sign in." action={<button type="button" onClick={openLogin}>Sign in</button>} />
         ) : (
           <>
             {activeJob && <article className={styles.generationCard} aria-live="polite" data-error-code={activeJob.error?.code}>
@@ -371,7 +387,7 @@ function StudioWorkspace({ view, setView, projectId, creditRevision, onGeneratio
         {selectedProject && <div hidden={view !== 'music' && view !== 'editor'}>
           <ProductionWorkspace key={selectedProject.id} projectId={selectedProject.id} userId={state.activeUserId ?? ''}
             view={view === 'music' ? 'music' : 'editor'} active={view === 'music' || view === 'editor'}
-            onStoryboard={() => setView('storyboard')} onEditor={() => setView('editor')} />
+            onStoryboard={() => setView('storyboard')} onCreditsChanged={onGenerationSubmitted} />
         </div>}
       </StudioRegion>
       {(view === 'workspace' || view === 'storyboard') && (!projectId || selectedProject) && <StudioComposer onGenerationSubmitted={onGenerationSubmitted} model={model} setModel={setModel} />}
@@ -379,10 +395,27 @@ function StudioWorkspace({ view, setView, projectId, creditRevision, onGeneratio
   );
 }
 
-function StudioFrame(props: { initialView?: ProductionView; projectId?: string }) {
+function StudioFrame(props: { initialView?: ProductionView; projectId?: string; initialTarget?: string; initialAsset?: string }) {
   const [creditRevision, setCreditRevision] = useState(0);
   const [view, setView] = useState<ProductionView>(props.initialView ?? 'workspace');
-  const { state } = useStudio();
+  const [toolTarget, setToolTarget] = useState(props.initialTarget ?? '');
+  const [toolAsset, setToolAsset] = useState(props.initialAsset ?? '');
+  const openTool = (destination: ProductionView, target = '') => {
+    setToolTarget(target); setToolAsset(''); setView(destination);
+  };
+  const { state, dispatch } = useStudio();
+  function openAsset(asset: AssetData) {
+    if (asset.type === 'video') {
+      setToolTarget(''); setToolAsset(asset.id); setView('transform');
+    } else if (asset.type === 'image') {
+      dispatch({ type: 'use-asset', asset: {
+        id: asset.id, kind: 'image', name: asset.prediction?.prompt || 'Image reference',
+        url: asset.url, thumbnailUrl: asset.thumbnailUrl ?? undefined,
+        storageObjectId: asset.storageObjectId ?? undefined, createdAt: asset.createdAt,
+      } });
+      setView('workspace');
+    }
+  }
   useEffect(() => {
     if (!state.restored || state.projectsLoading) return;
     const url = new URL(window.location.href);
@@ -390,19 +423,21 @@ function StudioFrame(props: { initialView?: ProductionView; projectId?: string }
     else url.searchParams.delete('project_id');
     if (view === 'workspace') url.searchParams.delete('view');
     else url.searchParams.set('view', view);
+    if (view === 'transform' && toolTarget) url.searchParams.set('target', toolTarget); else url.searchParams.delete('target');
+    if (view === 'transform' && toolAsset) url.searchParams.set('asset', toolAsset); else url.searchParams.delete('asset');
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
-  }, [state.restored, state.projectsLoading, state.selectedProjectId, view]);
+  }, [state.restored, state.projectsLoading, state.selectedProjectId, view, toolTarget, toolAsset]);
   const refreshCredits = useCallback(() => setCreditRevision((revision) => revision + 1), []);
   return (
     <div className={styles.studioV2} data-testid="studio-v2-shell">
-      <StudioNavigation onWorkspace={() => setView('workspace')} />
-      <StudioWorkspace view={view} setView={setView} projectId={props.projectId} creditRevision={creditRevision} onGenerationSubmitted={refreshCredits} />
+      <StudioNavigation view={view} onNavigate={(destination) => openTool(destination)} />
+      <StudioWorkspace view={view} setView={setView} projectId={props.projectId} creditRevision={creditRevision} onGenerationSubmitted={refreshCredits} toolTarget={toolTarget} toolAsset={toolAsset} onOpenTool={openTool} onOpenAsset={openAsset} />
       <StudioInspector />
     </div>
   );
 }
 
-export function StudioShell({ projectId, initialView }: { projectId?: string; initialView?: ProductionView }) {
+export function StudioShell({ projectId, initialView, initialTarget, initialAsset }: { projectId?: string; initialView?: ProductionView; initialTarget?: string; initialAsset?: string }) {
   const { user } = useAuth();
-  return <StudioProvider key={JSON.stringify([user?.id, projectId, initialView])} userId={user?.id} requestedProjectId={projectId}><StudioFrame projectId={projectId} initialView={initialView} /></StudioProvider>;
+  return <StudioProvider key={JSON.stringify([user?.id, projectId, initialView])} userId={user?.id} requestedProjectId={projectId}><StudioFrame projectId={projectId} initialView={initialView} initialTarget={initialTarget} initialAsset={initialAsset} /></StudioProvider>;
 }

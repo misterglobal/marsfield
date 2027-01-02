@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { useAuth } from '../layout';
+import { useAuth } from "@/lib/auth-context";
 
 interface ApiKey {
   id: string;

@@ -7,7 +7,7 @@ import styles from "./studio-v2.module.css";
 
 type Balance = { state: "limited"; remaining: number } | { state: "unlimited" | "unavailable" };
 
-export function StudioCredits({ revision }: { revision: number }) {
+export function StudioCredits({ revision, onOpenAccount }: { revision: number; onOpenAccount: () => void }) {
   const [balance, setBalance] = useState<Balance | null>(null);
 
   useEffect(() => {
@@ -43,7 +43,7 @@ export function StudioCredits({ revision }: { revision: number }) {
   }, [revision]);
 
   return (
-    <Link href="/settings" className={styles.creditBadge} title="View credit usage and manage your account">
+    <Link href="/studio-v2?view=account" onClick={(event) => { event.preventDefault(); onOpenAccount(); }} className={styles.creditBadge} title="View credit usage and manage your account">
       <span aria-live="polite">
         {balance?.state === "limited" ? <><strong>{balance.remaining.toLocaleString()}</strong> credits left</>
           : balance?.state === "unlimited" ? <><strong>Unlimited</strong> credits</>

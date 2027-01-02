@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useAuth } from "@/app/layout";
+import { useAuth } from "@/lib/auth-context";
 import { api, ApiRequestError } from "@/lib/api";
 import styles from "./transform.module.css";
 
@@ -38,24 +38,24 @@ function isActive(job: Job | null) {
   return Boolean(job && !["succeeded", "failed", "canceled", "cancelled"].includes(job.status));
 }
 
-export function TransformWorkspace({ initialProject, initialAsset, initialTarget }: { initialProject: string; initialAsset: string; initialTarget: string }) {
+export function TransformWorkspace({ initialProject, initialAsset, initialTarget, onNavigate }: { initialProject: string; initialAsset: string; initialTarget: string; onNavigate?: (view: 'assets' | 'characters') => void }) {
   const { user } = useAuth();
   return (
     <div className={styles.workspace}>
       <header className={styles.hero}>
-        <Link href="/studio-v2" className={styles.back}>← Studio V2</Link>
+        {!onNavigate && <Link href="/studio-v2" className={styles.back}>← Studio V2</Link>}
         <p className={styles.eyebrow}>Marsfield / Video tools</p>
         <h1>Video Transform</h1>
         <p>Carry the motion into a new scene, or edit one part of the original shot.</p>
-        {initialTarget && <Link className={styles.back} href={initialProject ? `/characters?project_id=${encodeURIComponent(initialProject)}` : "/characters"}>← Characters &amp; Looks</Link>}
+        {initialTarget && (onNavigate ? <button type="button" onClick={() => onNavigate('characters')}>Characters &amp; Looks</button> : <Link className={styles.back} href={initialProject ? `/characters?project_id=${encodeURIComponent(initialProject)}` : "/characters"}>← Characters &amp; Looks</Link>)}
       </header>
-      {user ? <TransformForm key={user.id} userId={user.id} initialProject={initialProject} initialAsset={initialAsset} initialTarget={initialTarget} />
+      {user ? <TransformForm key={user.id} userId={user.id} initialProject={initialProject} initialAsset={initialAsset} initialTarget={initialTarget} onNavigate={onNavigate} />
         : <p className={styles.panel}>Sign in to select clips from your library or upload your own.</p>}
     </div>
   );
 }
 
-function TransformForm({ userId, initialProject, initialAsset, initialTarget }: { userId: string; initialProject: string; initialAsset: string; initialTarget: string }) {
+function TransformForm({ userId, initialProject, initialAsset, initialTarget, onNavigate }: { userId: string; initialProject: string; initialAsset: string; initialTarget: string; onNavigate?: (view: 'assets' | 'characters') => void }) {
   const jobKey = `marsfield-video-transform:${userId}`;
   const [mode, setMode] = useState<Mode>("motion");
   const [quality, setQuality] = useState<"standard" | "pro">("standard");
@@ -277,7 +277,7 @@ function TransformForm({ userId, initialProject, initialAsset, initialTarget }: 
           <div><h3>Result</h3>
             {job?.status === "succeeded" && job.output_url ? <>
               <video controls preload="metadata" src={job.output_url} aria-label="Transformed video" />
-              <Link href="/library">Open in Asset Library</Link>
+              {onNavigate ? <button type="button" onClick={() => onNavigate('assets')}>Open in Asset Library</button> : <Link href="/library">Open in Asset Library</Link>}
             </> : busy ? <p role="status">Transforming your video. You can reload this tab and keep tracking the job.</p>
               : job?.error ? <p role="alert" className={styles.error}>{job.error}</p>
                 : job ? <p>No video returned. Check the library or try again.</p> : <p>Your transformed video appears here.</p>}

@@ -25,8 +25,8 @@ test("keeps project tools, assets and composer usable through a generation", asy
   await page.goto("/studio-v2?project_id=city");
   await expect(page.getByRole("heading", { name: projects[0].name })).toBeVisible();
   const tools = page.getByRole("group", { name: "Creative tools" });
-  await expect(tools.getByRole("link", { name: "Cast & wardrobe" })).toHaveAttribute("href", "/characters?project_id=city");
-  await expect(tools.getByRole("link", { name: "Transform a clip" })).toHaveAttribute("href", "/transform?project_id=city");
+  await expect(tools.getByRole("button", { name: "Characters & looks" })).toBeVisible();
+  await expect(tools.getByRole("button", { name: "Transform a clip" })).toBeVisible();
 
   const tile = page.getByRole("button", { name: "Neon rooftop" });
   const boardWidth = (await tile.boundingBox())!.width;
@@ -48,7 +48,7 @@ test("keeps project tools, assets and composer usable through a generation", asy
   await page.getByRole("button", { name: "Desert Campaign" }).click();
   await expect(page.getByRole("heading", { name: "Desert Campaign" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Image ready" })).toHaveCount(0);
-  await expect(tools.getByRole("link", { name: "Cast & wardrobe" })).toHaveAttribute("href", "/characters?project_id=desert");
+  await expect(tools.getByRole("button", { name: "Characters & looks" })).toBeVisible();
 });
 
 test("compact mobile keeps project actions and asset layout reachable without horizontal scrolling", async ({ page }) => {
@@ -61,7 +61,7 @@ test("compact mobile keeps project actions and asset layout reachable without ho
   });
   await page.goto("/studio-v2?project_id=city");
   await expect(page.getByRole("link", { name: "12 credits left" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Transform a clip" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Transform a clip" })).toBeVisible();
   await page.getByRole("button", { name: "Grid", exact: true }).click();
   await expect(page.locator('[data-layout="grid"]')).toBeVisible();
   const inspector = await page.getByRole("button", { name: "Open contextual inspector" }).boundingBox();

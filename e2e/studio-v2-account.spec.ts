@@ -14,19 +14,17 @@ test("Studio shows the account balance and opens the project, asset library and 
 
   await page.goto("/studio-v2?project_id=project-1");
   const nav = page.getByRole("navigation", { name: "Studio V2 sections" });
-  await expect(page.getByRole("link", { name: "12 credits left" })).toHaveAttribute("href", "/settings");
-  await expect(nav.getByRole("link", { name: "Account", exact: true })).toHaveAttribute("href", "/settings");
-  await nav.getByRole("link", { name: "Projects", exact: true }).click();
-  await expect(page).toHaveURL(/\/projects\?project_id=project-1$/);
-  await expect(page.getByRole("heading", { name: "Film", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "12 credits left" })).toHaveAttribute("href", "/studio-v2?view=account");
+  await expect(nav.getByRole("button", { name: "Account", exact: true })).toBeVisible();
+  await nav.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(page).toHaveURL(/view=overview/);
+  await expect(page.getByRole("heading", { name: "Project Workspace" })).toBeVisible();
 
-  await page.goBack();
-  await nav.getByRole("link", { name: "Assets", exact: true }).click();
-  await expect(page).toHaveURL(/\/library$/);
+  await nav.getByRole("button", { name: "Assets", exact: true }).click();
+  await expect(page).toHaveURL(/view=assets/);
 
-  await page.goBack();
   await page.getByRole("link", { name: "12 credits left" }).click();
-  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page).toHaveURL(/view=account/);
   await expect(page.getByText("Credits Remaining")).toBeVisible();
 });
 

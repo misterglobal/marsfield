@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
-import { useAuth } from '../layout';
+import { useAuth } from "@/lib/auth-context";
 
 type StudioTab = 'brief' | 'script' | 'storyboard' | 'delivery';
 interface ProductionSummary { id: string; topic: string; targetDurationMin: number; status: string; estimatedCreditsMin: number; projectId: string | null; updatedAt: string }

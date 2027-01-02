@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useAuth } from "@/app/layout";
+import { useAuth } from "@/lib/auth-context";
 import { api, ApiRequestError } from "@/lib/api";
 import base from "../transform/transform.module.css";
 import styles from "./characters.module.css";
@@ -30,7 +30,7 @@ function storedJob(key: string): Tracked | null {
   catch { return null; }
 }
 
-export function CharacterWorkspace({ projectId, sceneId }: { projectId: string; sceneId: string }) {
+export function CharacterWorkspace({ projectId, sceneId, onNavigate }: { projectId: string; sceneId: string; onNavigate?: (view: 'assets' | 'transform', target?: string) => void }) {
   const { user } = useAuth();
   const studioQuery = new URLSearchParams();
   if (projectId) studioQuery.set("project_id", projectId);
@@ -38,19 +38,19 @@ export function CharacterWorkspace({ projectId, sceneId }: { projectId: string; 
   return (
     <div className={base.workspace}>
       <header className={base.hero}>
-        <Link href={projectId ? `/studio-v2?${studioQuery}` : "/studio-v2"} className={base.back}>← Studio V2</Link>
+        {!onNavigate && <Link href={projectId ? `/studio-v2?${studioQuery}` : "/studio-v2"} className={base.back}>← Studio V2</Link>}
         <p className={base.eyebrow}>Marsfield / Production</p>
         <h1>Characters &amp; Looks</h1>
         <p>Keep the same character. Change the wardrobe, build a turnaround sheet, or prepare the next shot.</p>
       </header>
       {user
-        ? <CharacterForm key={`${user.id}:${projectId}:${sceneId}`} userId={user.id} projectId={projectId} sceneId={sceneId} />
+        ? <CharacterForm key={`${user.id}:${projectId}:${sceneId}`} userId={user.id} projectId={projectId} sceneId={sceneId} onNavigate={onNavigate} />
         : <p className={base.panel}>Sign in to use your approved characters.</p>}
     </div>
   );
 }
 
-function CharacterForm({ userId, projectId, sceneId }: { userId: string; projectId: string; sceneId: string }) {
+function CharacterForm({ userId, projectId, sceneId, onNavigate }: { userId: string; projectId: string; sceneId: string; onNavigate?: (view: 'assets' | 'transform', target?: string) => void }) {
   const trackingKey = `marsfield-character-output:${userId}`;
   const [characters, setCharacters] = useState<Character[] | null>(null);
   const [notice, setNotice] = useState("");
@@ -259,7 +259,7 @@ function CharacterForm({ userId, projectId, sceneId }: { userId: string; project
         </section>}
       </div>
       <section className={`${base.panel} ${styles.result}`} aria-labelledby="result-title">
-        <div className={styles.sectionHead}><div><span>PREVIEW</span><h2 id="result-title">{job?.kind === "sheet" ? "Character sheet" : "Reference frame"}</h2></div><Link href="/library">Assets ↗</Link></div>
+        <div className={styles.sectionHead}><div><span>PREVIEW</span><h2 id="result-title">{job?.kind === "sheet" ? "Character sheet" : "Reference frame"}</h2></div>{onNavigate ? <button type="button" onClick={() => onNavigate('assets')}>Assets</button> : <Link href="/library">Assets ↗</Link>}</div>
         {!job ? <p>Your preview will appear here. Finished images also go to Assets.</p>
           : tracking ? <p role="status">{trackingNote || "Creating your reference and saving it to Assets…"}</p>
           : job.status !== "succeeded" || !resultUrl ? <p role="alert" className={base.error}>{job.error || "No image returned. Check Assets or try again."}</p>
@@ -268,7 +268,8 @@ function CharacterForm({ userId, projectId, sceneId }: { userId: string; project
             <Image className={styles.resultImage} src={resultUrl} alt={`${job.kind === "sheet" ? "Character turnaround sheet" : "Reference frame"} for ${job.name} in ${job.look}`} width={640} height={480} unoptimized />
             <div className={styles.resultActions}>
               {job.kind === "frame" && (job.asset_stored !== false
-                ? <Link href={`/transform?${transformQuery}`}>Use in Video Transform →</Link>
+                ? onNavigate ? <button type="button" onClick={() => onNavigate('transform', job.asset_id)}>Use in Video Transform</button>
+                  : <Link href={`/transform?${transformQuery}`}>Use in Video Transform →</Link>
                 : <p>This frame did not save to media storage. Open the image to keep a copy before continuing.</p>)}
               <a href={resultUrl} target="_blank" rel="noreferrer">Open full image ↗</a>
             </div>

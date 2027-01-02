@@ -1,13 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { isGenerating, ShotAnimation, type VideoAttempt } from "./ShotAnimation";
 import type { GenerationJob } from "./types";
 import styles from "./studio-v2.module.css";
 import { SceneManager } from './SceneManager';
+import { StoryboardPromptAssistant } from './StoryboardPromptAssistant';
 
 type ShotImage = { url: string; createdAt: string; predictionId?: string; cast?: { name: string; look: string; version: number } };
 type Shot = {
@@ -42,9 +42,10 @@ function summarizeShot(shot: Shot, jobs: GenerationJob[], projectId: string): { 
 }
 
 function ShotCard({
-  shot, image, status, projectId, selected, onUseShot, onSave, onRefresh, onGenerationSubmitted,
+  shot, image, status, projectId, selected, onUseShot, onSave, onRefresh, onGenerationSubmitted, onCastShot,
 }: {
   shot: Shot; image?: ShotImage; status: Status; projectId: string; selected: boolean;
+  onCastShot: (id: string, prompt: string) => void;
   onUseShot: (id: string, prompt: string) => void; onSave: (id: string, prompt: string) => void; onRefresh: () => void; onGenerationSubmitted: () => void;
 }) {
   const title = shot.title || `Shot ${shot.index + 1}`;
@@ -97,7 +98,7 @@ function ShotCard({
       ) : (
         <div className={styles.shotActions}>
           <button type="button" onClick={() => { setDraft(shot.prompt ?? ""); setMessage(null); }}>Edit prompt</button>
-          <Link href={`/characters?project_id=${encodeURIComponent(projectId)}&shot=${encodeURIComponent(shot.id)}`}>Cast character</Link>
+          <button type="button" onClick={() => onCastShot(shot.id, shot.prompt || '')}>Cast character</button>
           {shot.prompt?.trim() && (
             <button type="button" onClick={() => onUseShot(shot.id, shot.prompt ?? "")}>{selected ? "Reload shot prompt" : "Use shot prompt"}</button>
           )}
@@ -112,11 +113,12 @@ function ShotCard({
 }
 
 export function ProjectStoryboard({
-  projectId, jobs, selectedSceneId, onUseShot, onGenerationSubmitted,
+  projectId, jobs, selectedSceneId, onUseShot, onGenerationSubmitted, onCastShot,
 }: {
   projectId: string; jobs: GenerationJob[]; selectedSceneId: string | null;
   onUseShot: (id: string, prompt: string) => void;
   onGenerationSubmitted: () => void;
+  onCastShot: (id: string, prompt: string) => void;
 }) {
   const [result, setResult] = useState<Storyboard | null>(null);
   const [savedPrompts, setSavedPrompts] = useState<Record<string, string>>({});
@@ -175,6 +177,12 @@ export function ProjectStoryboard({
         <button type="button" className={styles.storyboardToggle} aria-pressed={onlyMissing} onClick={() => setOnlyMissing(!onlyMissing)}>Needs image</button>
         <button type="button" className={styles.storyboardToggle} onClick={refreshShots}>Refresh shots</button>
       </div>
+      {result && "scenes" in result && <StoryboardPromptAssistant projectId={projectId}
+        disabled={refreshing || refreshWarning || cards.length === 0}
+        scenes={cards.map((card) => card.shot)} onCreditsChanged={onGenerationSubmitted} onSave={(id, prompt) => {
+          setSavedPrompts((current) => ({ ...current, [id]: prompt }));
+          if (selectedSceneId === id) onUseShot(id, prompt);
+        }} />}
       <SceneManager projectId={projectId} scenes={cards.map((card) => card.shot)} onRefresh={refreshShots}
         disabled={refreshing || refreshWarning || !result || !('scenes' in result)} />
       {result === null ? <p role="status">Loading storyboard…</p>
@@ -184,7 +192,7 @@ export function ProjectStoryboard({
         : <ol className={styles.shotGrid}>
           {visible.map(({ shot, image, status }) => (
             <ShotCard key={shot.id} shot={shot} image={image} status={status} projectId={projectId}
-              selected={selectedSceneId === shot.id} onUseShot={onUseShot} onRefresh={refreshShots} onGenerationSubmitted={onGenerationSubmitted}
+              selected={selectedSceneId === shot.id} onCastShot={onCastShot} onUseShot={onUseShot} onRefresh={refreshShots} onGenerationSubmitted={onGenerationSubmitted}
               onSave={(id, prompt) => {
                 setSavedPrompts((prompts) => ({ ...prompts, [id]: prompt }));
                 if (selectedSceneId === id) onUseShot(id, prompt);
